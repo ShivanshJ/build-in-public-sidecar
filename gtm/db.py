@@ -44,7 +44,15 @@ CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, step TEXT, status TEXT, detail TEXT,
   trigger TEXT, command TEXT, llm_calls INTEGER DEFAULT 0, tokens_in INTEGER DEFAULT 0,
   tokens_out INTEGER DEFAULT 0, cost_usd REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS llm_calls(
+  id INTEGER PRIMARY KEY, run_key TEXT, step TEXT, purpose TEXT, started_at TEXT, seconds REAL,
+  ok INTEGER, prompt TEXT, output TEXT, tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0,
+  cost_usd REAL DEFAULT 0);
 """
+
+MSG_ID = "substr(uuid, 1, instr(uuid, ':') - 1)"  # a chunk's uuid is <message uuid>:<piece>
+SUMMARY_START = "This session is being continued from a previous conversation"
+KEEP_CALLS = 500  # newest model calls kept with their full prompt and answer
 
 
 def connect() -> sqlite3.Connection:
@@ -53,10 +61,25 @@ def connect() -> sqlite3.Connection:
     c.executescript(SCHEMA)
     have = {r["name"] for r in c.execute("PRAGMA table_info(runs)")}
     for col, typ in (("trigger", "TEXT"), ("command", "TEXT"), ("llm_calls", "INTEGER DEFAULT 0"),
-                     ("tokens_in", "INTEGER DEFAULT 0"), ("tokens_out", "INTEGER DEFAULT 0"), ("cost_usd", "REAL DEFAULT 0")):
+                     ("tokens_in", "INTEGER DEFAULT 0"), ("tokens_out", "INTEGER DEFAULT 0"), ("cost_usd", "REAL DEFAULT 0"),
+                     ("run_key", "TEXT")):
         if col not in have:
             c.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
+    if not c.execute("SELECT 1 FROM kv WHERE key='migrated_summary_role'").fetchone():
+        relabel_summaries(c)
+        c.execute("INSERT OR REPLACE INTO kv(key, value) VALUES('migrated_summary_role', '1')")
+        c.commit()
     return c
+
+
+def relabel_summaries(c) -> int:
+    """Claude's compaction recaps were once saved as if you typed them; they are context, not prompts.
+    Runs once on upgrade and again on every ingest (cheap), in case an older install's hook saved more."""
+    n = c.execute(f"""UPDATE chunks SET role='summary' WHERE role='user' AND {MSG_ID} IN (
+                        SELECT {MSG_ID} FROM chunks WHERE role='user' AND text LIKE '{SUMMARY_START}%')""").rowcount
+    c.execute("DELETE FROM chunks WHERE role='user' AND text LIKE '[Request interrupted by user%' AND length(text) < 60")
+    c.commit()
+    return n
 
 
 def _config_path() -> Path:
@@ -98,6 +121,24 @@ def add_usage(tokens_in: int = 0, tokens_out: int = 0, cost_usd: float = 0.0) ->
     USAGE["tokens_in"] += tokens_in
     USAGE["tokens_out"] += tokens_out
     USAGE["cost_usd"] += cost_usd
+
+
+RUN_STACK: list[tuple[str, str]] = []  # (run_key, step) of the steps running now, innermost last
+
+
+def log_call(purpose: str, prompt: str, output: str, ok: bool, seconds: float,
+             tokens_in: int = 0, tokens_out: int = 0, cost_usd: float = 0.0) -> None:
+    """Keep one model call's full prompt and answer, linked to the step that made it (see `code_gtm calls`)."""
+    key, step = RUN_STACK[-1] if RUN_STACK else (None, None)
+    c = connect()
+    try:
+        c.execute("""INSERT INTO llm_calls(run_key, step, purpose, started_at, seconds, ok, prompt, output,
+                                           tokens_in, tokens_out, cost_usd) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                  (key, step, purpose, iso_now(), round(seconds, 1), int(ok), prompt, output, tokens_in, tokens_out, cost_usd))
+        c.execute("DELETE FROM llm_calls WHERE id <= (SELECT max(id) FROM llm_calls) - ?", (KEEP_CALLS,))
+        c.commit()
+    finally:
+        c.close()
 
 
 def hours_since(ts: str | None) -> float | None:
@@ -143,7 +184,10 @@ class record:
         self.status, self.detail = "skip", why
 
     def __enter__(self):
-        self.started = iso_now()
+        import uuid
+
+        self.started, self.key = iso_now(), uuid.uuid4().hex[:12]
+        RUN_STACK.append((self.key, self.step))
         self.base = dict(USAGE)
         self._spinner = ui.working(STEP_LABELS.get(self.step, self.step))
         self._spinner.__enter__()
@@ -151,15 +195,17 @@ class record:
 
     def __exit__(self, exc_type, exc, tb):
         self._spinner.__exit__(None, None, None)
+        if RUN_STACK and RUN_STACK[-1][0] == self.key:
+            RUN_STACK.pop()
         if exc:
             self.status, self.detail = "error", reason(exc)[:500]
         used = {k: USAGE[k] - self.base[k] for k in USAGE}
         self.conn.execute(
             """INSERT INTO runs(started_at, finished_at, step, status, detail, trigger, command,
-                                llm_calls, tokens_in, tokens_out, cost_usd) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                                llm_calls, tokens_in, tokens_out, cost_usd, run_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (self.started, iso_now(), self.step, self.status, str(self.detail),
              os.environ.get("GTM_TRIGGER", "manual"), "code_gtm " + " ".join(sys.argv[1:]),
-             used["calls"], used["tokens_in"], used["tokens_out"], used["cost_usd"]),
+             used["calls"], used["tokens_in"], used["tokens_out"], used["cost_usd"], self.key),
         )
         self.conn.commit()
         tok = f"  [{used['calls']} llm call(s), {used['tokens_in'] + used['tokens_out']:,} tokens, ${used['cost_usd']:.2f}]" if used["calls"] else ""

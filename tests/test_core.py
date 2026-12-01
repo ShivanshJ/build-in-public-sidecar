@@ -748,3 +748,140 @@ def test_writer_prompt_ends_with_the_task_after_all_data():
     p = draft.build_prompt("MAT", db.connect())
     assert p.index("=== POST GUIDE") < p.index("=== MATERIAL") < p.index("=== TASK ===")
     assert p.rstrip().endswith('"why":"one line on why this could land"}]}')
+
+
+def _chunk(conn, sid, msg, role, text, ts):
+    conn.execute("INSERT INTO chunks(session_id, uuid, role, text, ts) VALUES(?,?,?,?,?)", (sid, f"{msg}:0", role, text, ts))
+
+
+def _long_session(conn):
+    """One session that ran for days: an opening prompt, a compaction recap, 15 old prompts, then 12 new ones today."""
+    conn.execute("INSERT INTO sessions(session_id, path, project, first_ts, last_ts) VALUES('L','p','/x/sidecar',"
+                 "'2026-11-21T10:00:00.000Z','2026-11-28T05:00:00.000Z')")
+    _chunk(conn, "L", "open", "user", "build a transcript hook that drafts posts", "2026-11-21T10:00:00.000Z")
+    for i in range(15):
+        _chunk(conn, "L", f"old{i}", "user", f"old prompt {i}", f"2026-11-22T10:{i:02d}:00.000Z")
+    _chunk(conn, "L", "sum", "summary", "This session is being continued from a previous conversation that ran out of context. "
+           "The summary below covers the earlier portion.\nSummary: built the hook and the drafts popup.", "2026-11-23T10:00:00.000Z")
+    for i in range(12):
+        _chunk(conn, "L", f"new{i}", "user", f"new prompt {i}", f"2026-11-28T04:{i:02d}:00.000Z")
+    _chunk(conn, "L", "a1", "assistant", "fixed the session picker", "2026-11-28T04:59:00.000Z")
+    conn.commit()
+
+
+def test_compaction_recaps_are_context_not_prompts(conn):
+    from gtm import ingest
+    from gtm.draft import PROMPT_ID
+    lines = [rec("u1", "user", "a real prompt from me"),
+             json.dumps({"uuid": "s1", "type": "user", "isCompactSummary": True, "timestamp": "2026-11-28T00:00:00.000Z",
+                         "message": {"content": "This session is being continued from a previous conversation. Summary: lots"}})]
+    roles = [r["role"] for r in ingest.parse(lines)]
+    assert roles == ["user", "summary"]
+    # recaps saved by an older version as 'user' are re-labelled on the next connect
+    _chunk(conn, "S", "old-recap", "user", "This session is being continued from a previous conversation. x", "2026-11-28T00:00:00.000Z")
+    conn.execute("DELETE FROM kv WHERE key='migrated_summary_role'")
+    conn.commit()
+    c2 = connect()
+    assert c2.execute(f"SELECT {PROMPT_ID} FROM chunks WHERE role='user' AND session_id='S'").fetchone()[0] == 0
+
+
+def test_digest_of_a_long_session_keeps_latest_prompts_recap_and_opening(conn):
+    from gtm import draft
+    _long_session(conn)
+    d = draft.digest(conn, "2026-11-22T00:00:00.000Z")
+    assert "new prompt 11" in d and "new prompt 2" in d and "new prompt 1\n" not in d  # latest 10 of the window
+    assert "old prompt 0" not in d  # the middle of a long session is covered by the recap instead
+    assert "built the hook and the drafts popup" in d and "ran out of context" not in d  # Claude's recap, minus boilerplate
+    assert "The session started with:\n- build a transcript hook" in d
+    assert "latest 10 of 27 prompts" in d
+
+
+def test_digest_gives_each_session_a_share_and_puts_the_newest_first(conn):
+    from gtm import draft
+    _session(conn, "busy", "/x/busy", "2026-11-28T01:00:00.000Z", 1, text="B" * 5000)
+    _session(conn, "fresh", "/x/fresh", "2026-11-28T03:00:00.000Z", 1, text="fresh work")
+    d = draft.digest(conn, "2026-11-28T00:00:00.000Z", max_chars=2000)
+    assert d.index("project: fresh") < d.index("project: busy") and len(d) <= 2002
+
+
+def test_picking_an_old_long_session_drafts_only_its_new_chats(conn):
+    from gtm import draft
+    from gtm.db import kv_set
+    _long_session(conn)
+    kv_set(conn, "last_draft_ts", "2026-11-28T00:00:00.000Z")
+    assert draft.since_for_sessions(conn, ["L"]) == "2026-11-28T00:00:00.000Z"
+    row = next(r for r in draft.recent_sessions(conn) if r["session_id"] == "L")
+    assert (row["new"], row["prompts"], row["latest"]) == (12, 28, "new prompt 11")
+    kv_set(conn, "last_draft_ts", "2026-11-28T06:00:00.000Z")  # nothing new since: fall back to its last day of activity
+    assert draft.since_for_sessions(conn, ["L"]) == "2026-11-27T05:00:00.000Z"
+
+
+def test_every_model_call_is_kept_with_its_step_and_shown_by_calls(conn, monkeypatch, capsys):
+    import json as _json
+    from gtm import calls, llm
+    from gtm.db import record
+    out = {"result": "", "structured_output": {"drafts": []}, "usage": {"input_tokens": 100, "output_tokens": 5}, "total_cost_usd": 0.02}
+    monkeypatch.delenv("GTM_LLM_CMD", raising=False)
+    monkeypatch.setattr(llm.subprocess, "run", lambda cmd, **k: type("R", (), {"returncode": 0, "stdout": _json.dumps(out), "stderr": ""})())
+    with record(conn, "draft"):
+        llm.complete("THE PROMPT", purpose="write posts")
+    r = conn.execute("SELECT * FROM llm_calls").fetchone()
+    run = conn.execute("SELECT run_key FROM runs WHERE step='draft'").fetchone()
+    assert (r["purpose"], r["step"], r["prompt"], r["run_key"]) == ("write posts", "draft", "THE PROMPT", run["run_key"])
+    assert _json.loads(r["output"]) == {"drafts": []} and r["tokens_in"] == 100
+    calls.print_one(conn, r["id"])
+    shown = capsys.readouterr().out
+    assert "THE PROMPT" in shown and '"drafts": []' in shown
+
+
+def test_a_failed_model_call_is_kept_with_the_reason(conn, monkeypatch):
+    from gtm import llm
+    monkeypatch.delenv("GTM_LLM_CMD", raising=False)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm.subprocess, "run", lambda cmd, **k: type("R", (), {"returncode": 1, "stdout": '{"result":"rate limited"}', "stderr": ""})())
+    with pytest.raises(RuntimeError):
+        llm.complete("P", purpose="find angles")
+    r = conn.execute("SELECT ok, output FROM llm_calls").fetchone()
+    assert r["ok"] == 0 and "rate limited" in r["output"]
+
+
+def test_interrupt_markers_are_not_prompts():
+    from gtm import ingest
+    assert [r["text"] for r in ingest.parse([rec("u1", "user", "[Request interrupted by user]"),
+                                             rec("u2", "user", "a real prompt from me")])] == ["a real prompt from me"]
+
+
+def test_a_missed_day_is_caught_up_by_the_next_draft_up_to_a_week(conn, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from gtm import draft
+    from gtm.db import kv_set
+
+    def drafted(hours_ago):
+        kv_set(conn, "last_draft_ts", (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%S.000Z"))
+
+    assert draft.catchup_hours(conn) == 24  # never drafted: the last day
+    drafted(5)
+    assert draft.catchup_hours(conn) == 24  # drafted recently: still at least a day
+    drafted(50)
+    assert draft.catchup_hours(conn) == 51  # a failed or missed day: back to the last successful draft
+    drafted(24 * 30)
+    assert draft.catchup_hours(conn) == 168  # a month away: capped at a week
+    (draft.home() / "config.json").write_text('{"catchup_max_hours": 400}')
+    assert draft.catchup_hours(conn) == 400
+
+
+def test_a_manual_draft_without_a_pick_reads_since_the_last_draft(conn, monkeypatch):
+    import argparse
+    from datetime import datetime, timedelta, timezone
+
+    from gtm import draft
+    from gtm.db import kv_set
+
+    kv_set(conn, "last_draft_ts", (datetime.now(timezone.utc) - timedelta(hours=60)).strftime("%Y-%m-%dT%H:%M:%S.000Z"))
+    seen = {}
+    monkeypatch.setattr(draft, "draft", lambda c, **k: seen.update(k) or [])
+    monkeypatch.setattr(search, "embed_pending", lambda c: 0)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False)
+    cli.cmd_draft(argparse.Namespace(about=None, hours=None, no_send=True, show_prompt=False), conn)
+    assert seen["hours"] == 61

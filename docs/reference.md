@@ -8,7 +8,7 @@ Everything beyond the [quickstart](../README.md).
 
 | Command | What it does |
 |---|---|
-| `code_gtm draft [--about "<query>"] [--hours N] [--no-send] [--show-prompt]` | Draft now. In a terminal it first offers your 5 most recent sessions (`m` shows more, numbers like `1,3` pick them, Enter drafts from everything in the last day). `--hours N` or `--about` skip the picker; `--about` grounds drafts in a search; `--no-send` prints instead of opening the popup; `--show-prompt` prints the prompt the model would get and sends nothing |
+| `code_gtm draft [--about "<query>"] [--hours N] [--no-send] [--show-prompt]` | Draft now. In a terminal it first offers your 5 most recently active sessions, each with its prompts since your last draft and its latest prompt (`m` shows more, numbers like `1,3` pick them, Enter drafts from everything since your last successful draft, at least a day and at most a week). A picked session drafts from its chats since your last draft. `--hours N` or `--about` skip the picker; `--about` grounds drafts in a search; `--no-send` prints instead of opening the popup; `--show-prompt` prints the prompt the model would get and sends nothing |
 | `code_gtm tick [--force]` | What the scheduler runs: ingest, index, sync accounts, draft if there's new work. Prints a line per step |
 | `code_gtm schedule [--remove]` | Install or remove the macOS launchd job |
 
@@ -18,6 +18,7 @@ Everything beyond the [quickstart](../README.md).
 |---|---|
 | `code_gtm status` | Is it working: hook, scheduler and the command it runs, accounts, last result of each step, model usage |
 | `code_gtm log [--errors]` | Every step ever run: when, scheduled or manual, outcome, tokens and cost |
+| `code_gtm calls [id] [-n N] [--web]` | Every model call (find angles, write posts, learn your voice): the full prompt, the raw answer, time, tokens and cost. The newest 500 are kept |
 | `code_gtm drafts [-n N] [--web]` | **History of everything it has drafted**, newest first, grouped by run (default last 10). `--web` opens them as the editable popup so you can still copy or post an old one |
 | `code_gtm inbox` | Reopen the latest drafts popup |
 
@@ -98,7 +99,7 @@ Drafts open as a local HTML page (no server, no network). Each card is editable,
 - Every draft is saved in `gtm.db` and each batch as `~/.agent_sessions_gtm/drafts/<timestamp>.html`. A draft's `status` of `sent` means it was shown, not posted.
 - Set `notify` to `stdout` to print drafts instead of opening the page.
 
-**When your laptop was off or asleep:** launchd runs the job when the laptop wakes (merging missed runs); powered off means those runs are skipped. You won't get a pile of popups after a long absence: a lock stops overlapping runs, a minimum gap (`min_gap_hours`, default 3) skips back-to-back ones, and one run catches up on everything since the last draft (24 to 72 hours).
+**When your laptop was off or asleep:** launchd runs the job when the laptop wakes (merging missed runs); powered off means those runs are skipped. You won't get a pile of popups after a long absence: a lock stops overlapping runs, a minimum gap (`min_gap_hours`, default 3) skips back-to-back ones, and one run catches up on everything since the last successful draft (at least 24 hours, at most `catchup_max_hours`). A failed or skipped draft doesn't count, so the next run picks up what it missed.
 
 ## How it works
 
@@ -120,6 +121,7 @@ Settings live in `~/.agent_sessions_gtm/config.json` (mode 600). Any key can be 
 | `max_posts` | `6` | Most posts one draft run may ask for. It asks for 3, plus 1 per 12 prompts of new work, up to this cap |
 | `min_gap_hours` | `3` | Minimum hours between ticks |
 | `sync_hours` | `20` | Minimum hours between scheduled pulls of each account |
+| `catchup_max_hours` | `168` | How far back a draft reads at most after a missed or failed run (it reads since your last successful draft) |
 | `llm_cmd` | `claude -p --no-session-persistence` | Any command that reads a prompt on stdin and prints the answer |
 | `model` | Claude Code default | Passed as `--model` |
 | `x_username`, `x_bearer_token` | none | Read X through its API instead of the browser (pay-per-use, check current pricing) |

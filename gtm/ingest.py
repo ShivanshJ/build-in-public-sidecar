@@ -14,6 +14,7 @@ SECRETS = re.compile(
     r"|(?i:api[_-]?key|token|secret|password|passwd)\s*[=:]\s*\S{6,})",
     re.S,
 )
+INTERRUPTED = re.compile(r"^\[Request interrupted by user[^\]]*\]$")  # Claude Code's marker, not something you typed
 MAX_CHUNK = 1200
 MIN_CHUNK = 20
 
@@ -53,7 +54,10 @@ def split_text(text: str, limit: int = MAX_CHUNK) -> list[str]:
 
 
 def parse(lines):
-    """Yield {uuid, role, text, ts, cwd} for human-readable user/assistant text only."""
+    """Yield {uuid, role, text, ts, cwd} for human-readable text only.
+
+    role is user, assistant, or summary (the recap Claude writes when it compacts a long session).
+    """
     for line in lines:
         try:
             r = json.loads(line)
@@ -62,8 +66,11 @@ def parse(lines):
         if r.get("type") not in ("user", "assistant") or r.get("isSidechain") or r.get("isMeta"):
             continue
         text = clean(_text((r.get("message") or {}).get("content")))
+        if INTERRUPTED.match(text):
+            continue
         for i, piece in enumerate(split_text(text)):
-            yield {"uuid": f"{r.get('uuid')}:{i}", "role": r["type"], "text": piece,
+            role = "summary" if r.get("isCompactSummary") else r["type"]  # Claude's own recap of the earlier chat
+            yield {"uuid": f"{r.get('uuid')}:{i}", "role": role, "text": piece,
                    "ts": r.get("timestamp"), "cwd": r.get("cwd")}
 
 
@@ -105,4 +112,8 @@ def ingest_file(conn, path) -> int:
 
 def ingest_all(conn, root=None) -> int:
     root = Path(root or Path.home() / ".claude" / "projects")
-    return sum(ingest_file(conn, p) for p in root.glob("*/*.jsonl"))
+    from .db import relabel_summaries
+
+    n = sum(ingest_file(conn, p) for p in root.glob("*/*.jsonl"))
+    relabel_summaries(conn)
+    return n

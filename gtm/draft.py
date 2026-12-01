@@ -3,8 +3,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import llm, notify, search, ui
-from .db import cfg, home, iso_now, kv_get, kv_set, record
-from .ingest import redact
+from .db import MSG_ID, SUMMARY_START, cfg, home, iso_now, kv_get, kv_set, record
+from .ingest import MAX_CHUNK, redact
 
 DEFAULT_STYLE = "No style guide yet. Write plainly in first person, be concrete, avoid hype."
 MIN_NEW_USER_MSGS = 3
@@ -43,32 +43,102 @@ PROMPT_ID = "count(DISTINCT substr(uuid, 1, instr(uuid, ':') - 1))"  # a long pr
 
 
 def recent_sessions(conn) -> list[dict]:
-    """Every captured session, newest first, with its project, last activity, prompt count and opening prompt."""
+    """Every captured session, most recently active first: project, prompt counts (all, and new since your last
+    draft), the opening prompt, and the latest one. A long session that you keep returning to stays one row."""
+    last = kv_get(conn, "last_draft_ts") or ""
     return [dict(r) for r in conn.execute(
         f"""SELECT s.session_id, s.project, s.first_ts, s.last_ts,
               (SELECT {PROMPT_ID} FROM chunks c WHERE c.session_id = s.session_id AND c.role = 'user') AS prompts,
-              (SELECT text FROM chunks c WHERE c.session_id = s.session_id AND c.role = 'user' ORDER BY id LIMIT 1) AS first
-            FROM sessions s ORDER BY s.last_ts DESC""")]
+              (SELECT {PROMPT_ID} FROM chunks c WHERE c.session_id = s.session_id AND c.role = 'user' AND c.ts >= ?) AS new,
+              (SELECT text FROM chunks c WHERE c.session_id = s.session_id AND c.role = 'user' ORDER BY c.ts, c.id LIMIT 1) AS first,
+              (SELECT text FROM chunks c WHERE c.session_id = s.session_id AND c.role = 'user' ORDER BY c.ts DESC, c.id DESC LIMIT 1) AS latest
+            FROM sessions s ORDER BY s.last_ts DESC""", (last,))]
+
+
+def since_for_sessions(conn, sessions: list[str], hours: int = 24) -> str:
+    """Where drafting from hand-picked sessions starts: your last draft, for sessions with prompts since then;
+    otherwise that session's last `hours` of activity. Never the start of a long session."""
+    last = kv_get(conn, "last_draft_ts")
+    starts = []
+    for sid in sessions:
+        row = conn.execute("SELECT last_ts FROM sessions WHERE session_id = ?", (sid,)).fetchone()
+        has_new = last and conn.execute(
+            "SELECT 1 FROM chunks WHERE session_id = ? AND role = 'user' AND ts >= ? LIMIT 1", (sid, last)).fetchone()
+        if has_new:
+            starts.append(last)
+        elif row and row["last_ts"]:
+            then = datetime.strptime(row["last_ts"][:19], "%Y-%m-%dT%H:%M:%S") - timedelta(hours=hours)
+            starts.append(then.strftime("%Y-%m-%dT%H:%M:%S.000Z"))
+    return min(starts) if starts else (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+LATEST_PROMPTS = 10
+SUMMARY_CHARS = 1500
+
+
+def _session_context(conn, sid: str) -> str:
+    """What a session is about, without a model call: the latest recap Claude wrote when it compacted the session
+    (if it ever did), trimmed of its boilerplate opening line."""
+    row = conn.execute(
+        f"""SELECT {MSG_ID} AS m FROM chunks WHERE session_id = ? AND role = 'summary' ORDER BY ts DESC, id DESC LIMIT 1""",
+        (sid,)).fetchone()
+    if not row:
+        return ""
+    text = ""
+    for r in conn.execute(f"SELECT text FROM chunks WHERE session_id = ? AND role = 'summary' AND {MSG_ID} = ? ORDER BY id",
+                          (sid, row["m"])):  # pieces cut mid-paragraph (exactly MAX_CHUNK long) join without a break
+        text += ("" if not text or len(prev) == MAX_CHUNK else "\n\n") + r["text"]
+        prev = r["text"]
+    lines = [l for l in text.splitlines() if not l.startswith(SUMMARY_START) and "summary below covers" not in l]
+    return "\n".join(lines).strip()[:SUMMARY_CHARS]
 
 
 def digest(conn, since: str, max_chars: int = 12000, sessions: list[str] | None = None) -> str:
+    """What you worked on since `since`, one part per session, most recently active first.
+
+    Each part has: Claude's own recap of the earlier chat (when the session was compacted), the opening prompt
+    (so the model knows what the session is about), your latest prompts (up to LATEST_PROMPTS, oldest first),
+    and where it ended up (the last two replies). Each session gets a fair share of `max_chars`, so a busy
+    session can't crowd out the others.
+    """
     only = f" AND c.session_id IN ({','.join('?' * len(sessions))})" if sessions else ""
     rows = conn.execute(
-        f"""SELECT s.session_id, s.project, c.role, c.text FROM chunks c
-            JOIN sessions s ON s.session_id = c.session_id WHERE c.ts >= ?{only} ORDER BY c.ts""",
+        f"""SELECT s.session_id, s.project, c.role, c.text, c.ts, {MSG_ID.replace('uuid', 'c.uuid')} AS msg FROM chunks c
+            JOIN sessions s ON s.session_id = c.session_id
+            WHERE c.ts >= ? AND c.role IN ('user', 'assistant'){only} ORDER BY c.ts, c.id""",
         (since, *(sessions or [])),
     ).fetchall()
     by_session: dict[str, dict] = {}
     for r in rows:
-        s = by_session.setdefault(r["session_id"], {"project": r["project"], "user": [], "assistant": []})
-        s[r["role"]].append(r["text"])
+        s = by_session.setdefault(r["session_id"], {"project": r["project"], "prompts": {}, "assistant": [], "last": ""})
+        if r["role"] == "user":
+            s["prompts"].setdefault(r["msg"], r["text"])  # a long prompt is several chunks; its first one is enough
+        else:
+            s["assistant"].append(r["text"])
+        s["last"] = r["ts"] or s["last"]
+    if not by_session:
+        return ""
+    budget = max_chars // len(by_session)
     parts = []
-    for s in by_session.values():
+    for sid, s in sorted(by_session.items(), key=lambda kv: kv[1]["last"], reverse=True):
         name = (s["project"] or "?").rstrip("/").split("/")[-1]
-        asks = "\n".join(f"- {t[:300]}" for t in s["user"][:8])
-        outcome = "\n".join(t[:600] for t in s["assistant"][-2:])
-        parts.append(f"## project: {name}\nWhat I asked for:\n{asks}\nWhere it ended up:\n{outcome}")
-    return "\n\n".join(parts)[:max_chars]
+        prompts = list(s["prompts"].values())
+        latest = prompts[-LATEST_PROMPTS:]
+        opening = conn.execute(
+            "SELECT text FROM chunks WHERE session_id = ? AND role = 'user' ORDER BY ts, id LIMIT 1", (sid,)).fetchone()
+        part = [f"## project: {name}"]
+        recap = _session_context(conn, sid)
+        if recap:
+            part.append(f"Earlier in this session (Claude's own recap):\n{recap}")
+        if opening and opening["text"] not in latest:
+            part.append(f"The session started with:\n- {opening['text'][:300]}")
+        shown = f"latest {len(latest)} of {len(prompts)}" if len(prompts) > len(latest) else f"{len(prompts)}"
+        part.append(f"What I asked for ({shown} prompt{'s' if len(prompts) != 1 else ''} in this window, oldest first):\n"
+                    + "\n".join(f"- {t[:300]}" for t in latest))
+        if s["assistant"]:
+            part.append("Where it ended up:\n" + "\n".join(t[:600] for t in s["assistant"][-2:]))
+        parts.append("\n".join(part)[:budget])
+    return "\n\n".join(parts)
 
 
 DRAFTS_SCHEMA = {"type": "object", "required": ["drafts"], "properties": {"drafts": {"type": "array", "items": {
@@ -100,7 +170,7 @@ For each, write a short search query (keywords plus a natural phrase) that would
 their archive of past coding sessions, e.g. earlier attempts, the same bug, the previous version of this idea.
 Reply as JSON: {{"angles":[{{"angle":"one line","query":"search query"}}]}}
 """,
-        schema=ANGLES_SCHEMA, system=WRITER,
+        schema=ANGLES_SCHEMA, system=WRITER, purpose="find angles",
     )
     try:
         angles = _load_json(out).get("angles", [])
@@ -194,10 +264,10 @@ def draft(conn, about: str | None = None, hours: int = 24, send: bool = True, se
     else:
         since = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         if sessions:
-            since = conn.execute(f"SELECT min(first_ts) FROM sessions WHERE session_id IN ({','.join('?' * len(sessions))})",
-                                 sessions).fetchone()[0] or since
+            since = since_for_sessions(conn, sessions, hours)
         material = digest(conn, since, sessions=sessions)
-        scope = f"the {len(sessions)} session(s) you picked" if sessions else f"the last {hours}h"
+        scope = (f"the {len(sessions)} session(s) you picked, since {'your last draft' if since == kv_get(conn, 'last_draft_ts') else 'their last ' + str(hours) + 'h of activity'}"
+                 if sessions else f"the last {hours}h")
         if not material.strip():
             ui.say(f"  no Claude Code activity in {scope}, nothing to write about")
             return []
@@ -220,9 +290,14 @@ def draft(conn, about: str | None = None, hours: int = 24, send: bool = True, se
         print(prompt)  # exactly what the model would receive; nothing is sent
         return []
     with ui.working("asking Claude to write the posts"):
-        out = llm.complete(prompt, schema=DRAFTS_SCHEMA, system=WRITER)
+        out = llm.complete(prompt, schema=DRAFTS_SCHEMA, system=WRITER, purpose="write posts")
     drafts = parse_drafts(out)
-    ui.say(f"  wrote {len(drafts)} draft(s):")
+    try:
+        dropped = len(_load_json(out).get("drafts", [])) - len(drafts)
+    except ValueError:
+        dropped = 0
+    ui.say(f"  wrote {len(drafts)} draft(s):" + (f" (dropped {dropped}: empty, unknown platform, or an X post over 280 chars;"
+                                                 " `code_gtm calls` shows the raw answer)" if dropped else ""))
     for d in drafts:
         ui.say(f"    {'X' if d['platform'] == 'x' else 'LinkedIn':<8} {ui.snippet(d['text'])}")
     now = iso_now()
@@ -252,18 +327,30 @@ def learn(conn) -> str | None:
     out = llm.complete(
         "Below are one person's social posts with engagement scores. Write a style guide (max 250 words, bullets) "
         "that lets a ghostwriter imitate them: voice, sentence length, hooks, formatting, vocabulary, what they avoid, "
-        "and what the best-scoring posts have in common. Output only the guide.\n\n" + posts
+        "and what the best-scoring posts have in common. Output only the guide.\n\n" + posts,
+        purpose="learn your voice",
     )
     (home() / "style.md").write_text(out)
     return out
 
 
 MIN_GAP_HOURS = 3
-CATCHUP_MIN_HOURS, CATCHUP_MAX_HOURS = 24, 72
+CATCHUP_MIN_HOURS, CATCHUP_MAX_HOURS = 24, 168
 
 
 def _parse_ts(ts: str) -> datetime:
     return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S.000Z").replace(tzinfo=timezone.utc)
+
+
+def catchup_hours(conn) -> int:
+    """How far back a draft reads: everything since your last successful draft, at least a day and at most
+    `catchup_max_hours` (default a week). A failed or skipped run doesn't move the last draft, so the next one
+    picks up what it missed."""
+    last = kv_get(conn, "last_draft_ts")
+    if not last:
+        return CATCHUP_MIN_HOURS
+    away = (datetime.now(timezone.utc) - _parse_ts(last)).total_seconds() / 3600
+    return int(min(max(away + 1, CATCHUP_MIN_HOURS), float(cfg("catchup_max_hours", CATCHUP_MAX_HOURS))))
 
 
 def tick(conn, force: bool = False) -> str:
@@ -320,8 +407,7 @@ def _tick(conn, force: bool) -> str:
             with record(conn, "draft") as r:
                 r.skip(why)
             return f"skip: {why}"
-        away = (now - _parse_ts(last_draft)).total_seconds() / 3600 if last_draft else CATCHUP_MIN_HOURS
-        hours = int(min(max(away, CATCHUP_MIN_HOURS), CATCHUP_MAX_HOURS))
+        hours = catchup_hours(conn)
         try:
             with record(conn, "draft") as r:
                 drafts = draft(conn, hours=hours)

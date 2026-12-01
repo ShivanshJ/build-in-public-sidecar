@@ -1,6 +1,8 @@
 # build-in-public-sidecar
 
-Ready-to-post X and LinkedIn drafts, written in your own voice from what you actually built.
+This project helps you produce ready-to-post X and LinkedIn drafts, written in your own voice from what you actually build.
+
+
 
 `build-in-public-sidecar` (the command is `code_gtm`) quietly saves your Claude Code sessions to a local database. A few times a day it reads what you worked on, searches your history for related earlier work (the same bug last month, how an idea evolved), and drafts posts. A page opens in your browser: edit a draft, click Post, and the X or LinkedIn composer opens prefilled. **Nothing is ever posted for you.**
 
@@ -51,7 +53,7 @@ Skip this and drafts use a plain default style. No Chrome, or don't want browser
 **5. Draft one, then schedule it**
 
 ```sh
-code_gtm draft              # pick from your 5 most recent sessions (1,3 · m for more · Enter for the last day), then the popup opens
+code_gtm draft              # pick from your 5 most recent sessions (1,3 · m for more · Enter for everything since your last draft)
 code_gtm schedule           # macOS: runs at 09:30, 13:30 and 18:30 every day
 ```
 
@@ -62,6 +64,7 @@ Each draft run makes 2 model calls, so it uses real tokens. `code_gtm draft --sh
 ```sh
 code_gtm drafts             # everything it has drafted, newest first (--web reopens the popup)
 code_gtm status             # hook, scheduler, accounts, last result of every step (--web for a dashboard)
+code_gtm calls              # every model call: the exact prompt sent and the answer (calls <id> for one, --web for a page)
 ```
 
 ## How it runs (for coding agents and the curious)
@@ -77,16 +80,18 @@ Two things run without you:
 2. **Ingest** any transcript text the hook missed.
 3. **Sync** your X and LinkedIn posts, at most once every 20 hours per site (`sync_hours`).
 4. **Embed** new text so it's searchable.
-5. **Draft**, but only if there are at least 3 new Claude Code prompts since the last draft. Otherwise it records "skip" with the reason. After a long absence it looks back further (24 to 72 hours) in one run instead of sending a pile of popups.
+5. **Draft**, but only if there are at least 3 new Claude Code prompts since the last draft. Otherwise it records "skip" with the reason. It reads everything since your last *successful* draft (at least a day, at most a week), so a failed run, a day the laptop was asleep or a week away is caught up in one run instead of a pile of popups.
 6. **Learn** your voice from your best posts, once a day, after a draft succeeds.
 
-`code_gtm tick --force` ignores the 3-hour gap. Each step writes its result (ok, skip or error, with the reason, tokens and cost) to the database. Read them with `code_gtm status` or `code_gtm log`. Scheduled runs also append to `~/.agent_sessions_gtm/tick.log`.
+**What the model reads about your work.** For each session active in the window, most recently active first: Claude's own recap of the earlier chat (if Claude compacted the session), the opening prompt (what the session is about), your latest 10 prompts in the window, and the last two replies. A session you keep coming back to for days counts its new chats as new work; its old chats aren't re-read. Picking a session in `code_gtm draft` drafts from its chats since your last draft.
+
+**If a day was missed:** nothing is lost. The next scheduled run, or `code_gtm draft` and Enter, reads everything since your last successful draft. Further back than a week: `code_gtm draft --hours 336`. `code_gtm tick --force` runs the whole pipeline now, ignoring the 3-hour gap. Each step writes its result (ok, skip or error, with the reason, tokens and cost) to the database. Read them with `code_gtm status` or `code_gtm log`. Each model call's full prompt and answer is kept too (the newest 500), linked to its step: `code_gtm calls`. Scheduled runs also append to `~/.agent_sessions_gtm/tick.log`.
 
 **Where things live**
 
 | What | Where |
 |---|---|
-| Database (sessions, posts, drafts, run history) | `~/.agent_sessions_gtm/gtm.db` |
+| Database (sessions, posts, drafts, run history, model calls) | `~/.agent_sessions_gtm/gtm.db` |
 | Settings | `~/.agent_sessions_gtm/config.json` (see the [reference](docs/reference.md#configuration)) |
 | Drafts popup pages | `~/.agent_sessions_gtm/drafts/` |
 | Browser profile for X / LinkedIn pulls | `~/.agent_sessions_gtm/browser` (treat like a credential) |

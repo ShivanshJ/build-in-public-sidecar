@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .db import cfg, connect, home
+from .db import cfg, connect, home, kv_get
 from .status import PLIST
 
 HOOK_EVENTS = ("Stop", "SessionEnd")
@@ -112,16 +112,20 @@ def _pick_sessions(conn, first: int = 5, page: int = 10) -> list[str] | None:
         nonlocal shown
         for i, r in enumerate(rows[shown:shown + n], shown + 1):
             proj = (r["project"] or "?").rstrip("/").split("/")[-1]
-            n_p = r["prompts"]
             when_ = when(r["last_ts"]) if r["last_ts"] else ""
-            print(f"  {i:>2}. {proj:<22} {when_:<16} {n_p:>3} prompt{'' if n_p == 1 else 's'}  {ui.dim(ui.snippet(r['first'], 60, 0))}")
+            count = f"{r['new']} new / {r['prompts']}" if r["new"] else f"{r['prompts']} prompt{'' if r['prompts'] == 1 else 's'}"
+            print(f"  {i:>2}. {proj:<22} {when_:<16} {count:<12} {ui.dim('latest: ' + ui.snippet(r['latest'] or r['first'], 55, 0))}")
         shown = min(shown + n, len(rows))
 
-    print("Recent sessions:")
+    from .draft import catchup_hours
+
+    h = catchup_hours(conn)
+    everything = (f"all work since your last draft ({h}h)" if kv_get(conn, "last_draft_ts") else f"all work from the last {h}h")
+    print("Recent sessions (\"new\" = prompts since your last draft; picking a session drafts from its new chats):")
     show(first)
     while True:
         more = f" m = {len(rows) - shown} more," if shown < len(rows) else ""
-        ans = input(f"\nDraft from which? Numbers like 1,3 ·{more} Enter = all work from the last 24h: ").strip().lower()
+        ans = input(f"\nDraft from which? Numbers like 1,3 ·{more} Enter = {everything}: ").strip().lower()
         if not ans:
             return None
         if ans == "m" and shown < len(rows):
@@ -138,14 +142,15 @@ def _pick_sessions(conn, first: int = 5, page: int = 10) -> list[str] | None:
 
 def cmd_draft(a, conn):
     from . import search, ui
-    from .draft import draft
+    from .draft import catchup_hours, draft
 
     sessions = None
     if sys.stdin.isatty() and not a.about and a.hours is None:
         sessions = _pick_sessions(conn)
+    hours = a.hours or (24 if sessions else catchup_hours(conn))
     with ui.working("building the search index"):
         search.embed_pending(conn)
-    drafts = draft(conn, about=a.about, hours=a.hours or 24, send=not a.no_send, sessions=sessions, show_prompt=a.show_prompt)
+    drafts = draft(conn, about=a.about, hours=hours, send=not a.no_send, sessions=sessions, show_prompt=a.show_prompt)
     if a.show_prompt:
         return
     if a.no_send:
@@ -224,6 +229,17 @@ def cmd_log(a, conn):
     for r in conn.execute(f"SELECT * FROM runs {where} ORDER BY id DESC LIMIT ?", (a.limit,)):
         print(f"{local(r['started_at'])}  {(r['trigger'] or '?'):<8} {r['step']:<13} {r['status']:<6} "
               f"{_short(r['detail'], 100)}  {_tokens(r)}")
+
+
+def cmd_calls(a, conn):
+    from . import calls
+
+    if a.web:
+        print(f"opened {calls.open_page(conn, a.limit)}")
+    elif a.id:
+        calls.print_one(conn, a.id)
+    else:
+        calls.print_list(conn, a.limit)
 
 
 def cmd_demo(a, conn):
@@ -383,6 +399,9 @@ def main(argv=None):
     sp = add("log", cmd_log, "history of every pipeline step (pulls, drafts, errors)")
     sp.add_argument("-n", "--limit", type=int, default=30); sp.add_argument("--errors", action="store_true")
     sp.add_argument("--web", action="store_true", help="open the dashboard instead of printing")
+    sp = add("calls", cmd_calls, "every model call: the full prompt gtm sent and the answer it got")
+    sp.add_argument("id", nargs="?", type=int, help="print this call in full")
+    sp.add_argument("-n", "--limit", type=int, default=20); sp.add_argument("--web", action="store_true")
     add("learn", cmd_learn, "rewrite style.md from your best posts")
     sp = add("draft", cmd_draft, "draft posts now")
     sp.add_argument("--about", help="ground drafts in a search query instead of the last day")
