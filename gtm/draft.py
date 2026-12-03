@@ -18,8 +18,11 @@ def style_text() -> str:
 
 def post_guide_text() -> str:
     """The posting guide that ships with the package (gtm/guides/post_guide.md). Edit it in the repo; never rewritten."""
-    f = Path(__file__).parent / "guides" / "post_guide.md"
-    return f.read_text().strip() if f.exists() else "(none)"
+    f1 = Path(__file__).parent / "guides" / "post_guide.md"
+    f2 = Path(__file__).parent / "guides" / "x_viral_idea_posts.md"
+    final1 = f1.read_text().strip() if f1.exists() else "(none)"
+    final2 = f2.read_text().strip() if f2.exists() else "(none)"
+    return final1 + '\n' + final2
 
 
 def rules_text() -> str:
@@ -232,6 +235,8 @@ Rules:
 - Use "related past work" only where it genuinely connects to a current angle (a recurring bug, how an idea
   evolved, before vs after). Refer to timing loosely ("last month", "two weeks ago").
 - If nothing is worth posting, return {{"drafts": []}}.
+
+And MOST IMPORTANTLY, it should be insights and not the intricacies of the work itself. The work is a means to an end to get to the value.
 
 Reply as JSON: {{"drafts":[{{"platform":"x"|"linkedin","text":"...","why":"one line on why this could land"}}]}}
 """
