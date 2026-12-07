@@ -133,6 +133,32 @@ def test_antigravity_strips_t3_wrappers_resolves_workspace_and_skips_subagents(c
     assert session["project"] == "/Users/dev/spotter-spotlight"
 
 
+def test_antigravity_prefers_untruncated_transcript_full(conn, tmp_path):
+    logs_dir = tmp_path / "brain" / "conv-trunc" / ".system_generated" / "logs"
+    # Compact transcript truncated mid-<t3_code_instructions> before <user_request> appears.
+    _write_jsonl(
+        logs_dir / "transcript.jsonl",
+        [{"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-04T22:31:04Z",
+          "truncated_fields": ["content"],
+          "content": "<USER_REQUEST>\n<t3_code_instructions>\n## T3 Code interaction mode: Default..."}],
+    )
+    full_file = _write_jsonl(
+        logs_dir / "transcript_full.jsonl",
+        [{"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-04T22:31:04Z",
+          "content": (
+              "<USER_REQUEST>\n<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n"
+              "<user_request>\nBuild the real untruncated user prompt feature\n</user_request>\n</USER_REQUEST>"
+          )}],
+    )
+
+    src = AntigravitySource(roots=[tmp_path / "brain"])
+    assert list(src.discover()) == [full_file]
+    assert src.session_id(full_file) == "conv-trunc"
+    assert ingest_file(conn, full_file, source=src) == 1
+    row = conn.execute("SELECT text FROM chunks WHERE session_id = 'conv-trunc'").fetchone()
+    assert row["text"] == "Build the real untruncated user prompt feature"
+
+
 def test_ingest_all_combines_multiple_sources(conn, tmp_path):
     claude_root = tmp_path / "claude"
     codex_root = tmp_path / "codex"

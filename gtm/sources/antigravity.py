@@ -16,6 +16,9 @@ HARNESS_BLOCKS = re.compile(
 OUTER_USER_TAG = re.compile(r"</?USER_REQUEST>", re.S)
 
 
+TRANSCRIPT_FILENAMES = ("transcript_full.jsonl", "transcript.jsonl")
+
+
 class AntigravitySource:
     """Transcript adapter for Antigravity (standalone ~/.gemini/antigravity and T3 Code ACP)."""
 
@@ -29,13 +32,14 @@ class AntigravitySource:
         for root in self._brain_roots():
             if not root.exists():
                 continue
-            for transcript in sorted(root.glob("*/.system_generated/logs/transcript.jsonl")):
-                if not _is_subagent(transcript):
+            for logs_dir in sorted(root.glob("*/.system_generated/logs")):
+                transcript = _pick_transcript(logs_dir)
+                if transcript and not _is_subagent(transcript):
                     found.append(transcript)
         return found
 
     def session_id(self, path: Path) -> str:
-        if path.name == "transcript.jsonl" and len(path.parents) >= 3 and path.parents[1].name == ".system_generated":
+        if path.name in TRANSCRIPT_FILENAMES and len(path.parents) >= 3 and path.parents[1].name == ".system_generated":
             return path.parents[2].name
         return path.stem
 
@@ -76,11 +80,23 @@ class AntigravitySource:
         return roots
 
 
+def _pick_transcript(logs_dir: Path) -> Path | None:
+    """Prefer untruncated transcript_full.jsonl so T3 harness headers don't truncate the user prompt."""
+    for name in TRANSCRIPT_FILENAMES:
+        candidate = logs_dir / name
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def _strip_harness_wrappers(text: str) -> str:
     match = USER_REQUEST_INNER.search(text)
     if match:
         return match.group(1).strip()
     stripped = HARNESS_BLOCKS.sub("", text)
+    # Defensive fallback if a compact transcript truncated mid-<t3_code_instructions> without a closing tag.
+    if "<t3_code_instructions>" in stripped:
+        stripped = stripped.split("<t3_code_instructions>", 1)[0]
     return OUTER_USER_TAG.sub("", stripped).strip()
 
 
