@@ -388,7 +388,7 @@ def main(argv=None):
     sp = add("search", cmd_search, "BM25 + cosine + cross-encoder rerank")
     sp.add_argument("query"); sp.add_argument("-k", type=int, default=8)
     sp.add_argument("--fast", action="store_true", help="skip the cross-encoder")
-    add("ingest", cmd_ingest, "backfill all ~/.claude transcripts")
+    add("ingest", cmd_ingest, "backfill transcripts from Claude Code, Codex, and Antigravity")
     add("index", cmd_index, "embed any un-embedded chunks")
     add("import-x", cmd_import_x, "import posts from X archive tweets.js").add_argument("tweets_js")
     sp = add("import-posts", cmd_import_posts, "import posts from a text file ('---' separated)")

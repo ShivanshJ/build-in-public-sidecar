@@ -64,10 +64,17 @@ def collect(conn, recent: int = 40) -> dict:
         """SELECT coalesce(sum(llm_calls),0) calls, coalesce(sum(tokens_in),0) tin, coalesce(sum(tokens_out),0) tout, coalesce(sum(cost_usd),0) cost
            FROM runs WHERE step != 'tick' AND llm_calls > 0"""
     ).fetchone()
+    by_source = [
+        (r["src"], r["n"])
+        for r in conn.execute(
+            "SELECT COALESCE(source, 'claude') AS src, count(*) AS n FROM sessions GROUP BY src ORDER BY n DESC, src"
+        )
+    ]
     return {
         "home": str(home()), "notify": cfg("notify", "popup"), "hook": hook_installed(), "schedule": schedule_info(),
         "transcripts": (q("select count(*) from sessions"), q("select count(*) from chunks"),
                         q("select count(*) from chunks where emb is not null"), ago(q("select max(ts) from chunks"))),
+        "sources": by_source,
         "accounts": accounts,
         "drafts": (q("select count(*) from drafts"), ago(kv_get(conn, "last_tick_ts")), ago(kv_get(conn, "last_draft_ts"))),
         "latest": conn.execute("SELECT * FROM runs WHERE id IN (SELECT max(id) FROM runs GROUP BY step) ORDER BY id").fetchall(),
@@ -83,10 +90,13 @@ def _tokens(r) -> str:
 
 def render_text(d: dict) -> str:
     sched = d["schedule"]
+    sessions_n, chunks_n, embedded_n, newest = d["transcripts"]
+    src_breakdown = ", ".join(f"{name}: {n}" for name, n in d.get("sources") or [])
+    src_label = f" ({src_breakdown})" if src_breakdown else ""
     out = [f"home: {d['home']}  notify: {d['notify']}",
            f"capture hook : {'installed' if d['hook'] else 'NOT installed (run `code_gtm setup`)'}",
            f"scheduler    : {('loaded, runs `' + sched['command'] + '` at ' + sched['times']) if sched['loaded'] else 'NOT loaded (run `code_gtm schedule`)'}",
-           "transcripts  : {} sessions, {} chunks, {} embedded, newest {}".format(*d["transcripts"])]
+           f"transcripts  : {sessions_n} sessions{src_label}, {chunks_n} chunks, {embedded_n} embedded, newest {newest}"]
     for site, n, how, _, synced in d["accounts"]:
         out.append(f"{site:<13}: {n} past posts ({how}; last pull {synced})")
     out.append("drafts       : {} total, last tick {}, last draft {}".format(*d["drafts"]))

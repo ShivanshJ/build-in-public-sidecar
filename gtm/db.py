@@ -22,7 +22,7 @@ def iso_now() -> str:
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
   session_id TEXT PRIMARY KEY, path TEXT, project TEXT,
-  offset INTEGER DEFAULT 0, first_ts TEXT, last_ts TEXT);
+  source TEXT DEFAULT 'claude', offset INTEGER DEFAULT 0, first_ts TEXT, last_ts TEXT);
 CREATE TABLE IF NOT EXISTS chunks(
   id INTEGER PRIMARY KEY, session_id TEXT, uuid TEXT UNIQUE,
   role TEXT, text TEXT, ts TEXT, emb BLOB);
@@ -65,6 +65,9 @@ def connect() -> sqlite3.Connection:
                      ("run_key", "TEXT")):
         if col not in have:
             c.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
+    session_cols = {r["name"] for r in c.execute("PRAGMA table_info(sessions)")}
+    if "source" not in session_cols:
+        c.execute("ALTER TABLE sessions ADD COLUMN source TEXT DEFAULT 'claude'")
     if not c.execute("SELECT 1 FROM kv WHERE key='migrated_summary_role'").fetchone():
         relabel_summaries(c)
         c.execute("INSERT OR REPLACE INTO kv(key, value) VALUES('migrated_summary_role', '1')")
@@ -149,7 +152,7 @@ def hours_since(ts: str | None) -> float | None:
 
 
 STEP_LABELS = {
-    "ingest": "reading your Claude Code sessions",
+    "ingest": "reading your coding sessions",
     "embed": "building the search index (the first run downloads the models)",
     "draft": "drafting posts",
     "learn": "learning your writing style from your posts",
