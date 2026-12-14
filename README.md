@@ -69,7 +69,7 @@ code_gtm log                # history of every pipeline step (--web opens Operat
 code_gtm calls              # every model call: the exact prompt sent and the answer (calls <id> for one, --web opens Operations -> Calls)
 ```
 
-`code_gtm web` starts a local-only (`127.0.0.1`) Neumorphism web studio with three workspaces: **Drafts** (edit, filter, post, and run prompt chains), **Prompts & Chains** (edit the main draft prompt, manage guides, and build multi-step prompt chains), and **Operations** (status, run logs, model calls, sessions, search, and settings). Passing `--web` to `drafts`, `status`, `log`, or `calls` reuses or starts this server and opens the matching tab.
+`code_gtm web` starts a local-only (`127.0.0.1`) web studio with **Drafts** (latest + collapsible history, inline edits, post to X/LinkedIn, and run prompt chains), **Prompt Studio** (edit the main prompt, toggle `.md` guides, include custom `.md` files with `{{<file_name>}}`, and build multi-step prompt chains), **Operations** (status, run logs, model calls, sessions & search), and **Settings** in the bottom-left sidebar. Passing `--web` to `drafts`, `status`, `log`, or `calls` reuses or starts this server and opens the matching tab.
 
 ## How it runs (for coding agents and the curious)
 
@@ -101,13 +101,16 @@ Two things run without you:
 | Browser profile for X / LinkedIn pulls | `~/.agent_sessions_gtm/browser` (treat like a credential) |
 | Your learned voice, rewritten daily | `~/.agent_sessions_gtm/style.md` |
 | Your extra posting rules, never rewritten | `~/.agent_sessions_gtm/rules.md` |
-| The shipped posting guide | `gtm/guides/post_guide.md` |
+| Custom `.md` guides & shipped-guide overrides | `~/.agent_sessions_gtm/guides/` |
+| Main prompt template & guide toggles | `~/.agent_sessions_gtm/prompt_template.md`, `prompt_config.json` |
+| Prompt chains | `~/.agent_sessions_gtm/chains.json` |
+| Shipped posting guides | `gtm/guides/` (`post_guide.md`, `x_viral_idea_posts.md`, `twitter_philosophy.md`) |
 
 **If it isn't running:** `code_gtm status` shows whether the hook and scheduler are installed and the last result of every step. After moving or reinstalling the tool, run `code_gtm setup` and `code_gtm schedule` again, because both bake in the path of the Python that ran them.
 
 ## Your posting rules
 
-The guide that shapes every draft is [`gtm/guides/post_guide.md`](gtm/guides/post_guide.md). Edit it, or add personal rules in `~/.agent_sessions_gtm/rules.md`. Your learned voice (`code_gtm learn`) is kept separately.
+Run `code_gtm web --tab prompts` to edit the main prompt, toggle any `.md` guide on/off, or add custom `.md` files under `~/.agent_sessions_gtm/guides/` and place them anywhere in your prompt with `{{<file_name>}}`. Shipped guides live in [`gtm/guides/`](gtm/guides/); personal rules live in `~/.agent_sessions_gtm/rules.md`, and your learned voice (`code_gtm learn`) is kept separately in `~/.agent_sessions_gtm/style.md`.
 
 ## More
 
