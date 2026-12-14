@@ -280,6 +280,9 @@ def draft(conn, about: str | None = None, hours: int = 24, send: bool = True, se
             ui.say("  opened the drafts popup in your browser")
         conn.executemany("UPDATE drafts SET status='sent' WHERE id=?", [(d["id"],) for d in drafts])
         conn.commit()
+    if drafts:
+        from . import chains
+        chains.run_auto_chains(conn, [d["id"] for d in drafts])
     return drafts
 
 

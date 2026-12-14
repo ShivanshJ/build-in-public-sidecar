@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS llm_calls(
   id INTEGER PRIMARY KEY, run_key TEXT, step TEXT, purpose TEXT, started_at TEXT, seconds REAL,
   ok INTEGER, prompt TEXT, output TEXT, tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0,
   cost_usd REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS chain_runs(
+  id INTEGER PRIMARY KEY, chain_id TEXT, chain_name TEXT, scope TEXT,
+  draft_ids_json TEXT, started_at TEXT, finished_at TEXT, status TEXT, steps_json TEXT);
 """
 
 MSG_ID = "substr(uuid, 1, instr(uuid, ':') - 1)"  # a chunk's uuid is <message uuid>:<piece>
@@ -159,6 +162,7 @@ STEP_LABELS = {
     "sync_x": "pulling your posts from X",
     "sync_linkedin": "pulling your posts from LinkedIn",
     "tick": "running the scheduled job",
+    "chains": "running prompt chains",
 }
 
 
