@@ -60,7 +60,7 @@ Reply as JSON: {"drafts":[{"platform":"x"|"linkedin","text":"...","why":"one lin
 """
 
 _SHIPPED_DIR = Path(__file__).parent / "guides"
-_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.md$")
+_NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*\.md")
 _PLACEHOLDER_RE = re.compile(r"\{\{(" + "|".join(PLACEHOLDERS) + r")\}\}")
 
 _DEFAULT_SHIPPED_META: dict[str, dict] = {
@@ -123,7 +123,7 @@ def _validate_slot(slot: str) -> None:
 
 
 def _validate_guide_name(name: str) -> None:
-    if not isinstance(name, str) or not _NAME_RE.match(name) or ".." in name or Path(name).name != name:
+    if not isinstance(name, str) or not _NAME_RE.fullmatch(name) or ".." in name or Path(name).name != name:
         raise ValueError(f"Invalid guide filename {name!r}; must be a plain .md filename")
 
 
@@ -329,8 +329,12 @@ def assemble_prompt(material: str, conn, max_posts: int = 3, history: str = "") 
     guides = _resolve_all_guides(include_content=True)
 
     def _slot_text(slot: str) -> str:
-        parts = [g["content"].strip() for g in guides if g["slot"] == slot and g["enabled"] and g["content"].strip()]
-        return "\n\n".join(parts) if parts else "(none)"
+        parts = [
+            g["content"] if slot == "style" else g["content"].strip()
+            for g in guides
+            if g["slot"] == slot and g["enabled"] and g["content"].strip()
+        ]
+        return "\n".join(parts) if parts else "(none)"
 
     drafted = "\n".join(
         f"- {r['text'][:120]}" for r in conn.execute("SELECT text FROM drafts ORDER BY id DESC LIMIT 12")
