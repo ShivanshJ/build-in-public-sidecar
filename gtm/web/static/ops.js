@@ -17,7 +17,6 @@ const OPS_TABS = [
   { id: "logs", label: "Logs", href: "#ops/logs" },
   { id: "calls", label: "Model Calls", href: "#ops/calls" },
   { id: "sessions", label: "Sessions & Search", href: "#ops/sessions" },
-  { id: "settings", label: "Settings", href: "#ops/settings" },
 ];
 
 function statusBadge(st) {
@@ -34,11 +33,22 @@ function statusBadge(st) {
 }
 
 export async function renderOps(root, { subtab = "status", setTopbar }) {
+  if (subtab === "settings") {
+    setTopbar({
+      title: "Settings",
+      subtitle: "Configure pipeline schedule, model defaults, API keys, and voice guides",
+      actions: [],
+    });
+    clear(root);
+    await renderSettingsView(root);
+    return;
+  }
+
   const active = OPS_TABS.some((t) => t.id === subtab) ? subtab : "status";
 
   setTopbar({
     title: "Operations",
-    subtitle: "Monitor pipeline health, inspect run logs & model calls, search sessions, and configure settings",
+    subtitle: "Monitor pipeline health, inspect run logs & model calls, and search sessions",
     actions: [
       el(
         "div",

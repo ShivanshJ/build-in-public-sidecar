@@ -1,29 +1,29 @@
 /* code_gtm Unified Web Platform — Calm Soft-UI / Bento Neumorphism Design System */
 
 :root {
-  /* Airy light-gray canvas with porcelain-white elevated surfaces */
-  --bg: #eef1f6;
-  --bg-subtle: #e7ebf2;
-  --sidebar-bg: #f3f5f9;
-  --surface: #f8fafc;
-  --surface-hover: #ffffff;
-  --surface-active: #e6ebf2;
-  --surface-inset: #eef1f6;
-  --surface-selected: #ffffff;
+  /* Crisp, high-readability white Soft-UI palette */
+  --bg: #ffffff;
+  --bg-subtle: #f3f5f8;
+  --sidebar-bg: #fafbfd;
+  --surface: #ffffff;
+  --surface-hover: #f8fafc;
+  --surface-active: #eef2f7;
+  --surface-inset: #f6f8fb;
+  --surface-selected: #eef3f9;
 
-  /* Soft 135deg dual shadows tuned for bright porcelain-on-mist-gray */
-  --shadow-raised: 7px 7px 18px rgba(163, 174, 192, 0.36), -6px -6px 14px rgba(255, 255, 255, 0.92);
-  --shadow-sm: 4px 4px 10px rgba(163, 174, 192, 0.32), -3px -3px 8px rgba(255, 255, 255, 0.9);
-  --shadow-xs: 2px 2px 6px rgba(163, 174, 192, 0.28), -2px -2px 5px rgba(255, 255, 255, 0.9);
-  --shadow-inset: inset 3px 3px 7px rgba(163, 174, 192, 0.38), inset -3px -3px 7px rgba(255, 255, 255, 0.92);
-  --shadow-inset-sm: inset 2px 2px 5px rgba(163, 174, 192, 0.34), inset -2px -2px 5px rgba(255, 255, 255, 0.9);
-  --rim: rgba(255, 255, 255, 0.85);
-  --border-subtle: rgba(148, 163, 184, 0.22);
-  --divider: rgba(148, 163, 184, 0.2);
+  /* Airy soft elevation shadows on white */
+  --shadow-raised: 0 8px 24px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-xs: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-inset: inset 0 2px 4px rgba(15, 23, 42, 0.05);
+  --shadow-inset-sm: inset 0 1px 3px rgba(15, 23, 42, 0.04);
+  --rim: rgba(15, 23, 42, 0.09);
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --divider: rgba(15, 23, 42, 0.08);
 
-  /* High-legibility charcoal ink hierarchy (WCAG AA on #e6e9ef) */
-  --text-primary: #262e3d;
-  --text-secondary: #586375;
+  /* High-legibility ink hierarchy */
+  --text-primary: #111827;
+  --text-secondary: #475569;
   --text-muted: #5f6b7d;
 
   /* Restrained Nordic slate-blue accent & muted semantic palette */
@@ -199,6 +199,11 @@ textarea {
 
 .sidebar-footer {
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--divider);
 }
 
 .health-pill {

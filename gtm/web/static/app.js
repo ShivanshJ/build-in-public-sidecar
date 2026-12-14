@@ -60,7 +60,7 @@ function parseHash() {
 }
 
 function highlightNav(section) {
-  const links = document.querySelectorAll(".sidebar-nav .nav-item");
+  const links = document.querySelectorAll(".sidebar .nav-item");
   for (const link of links) {
     link.classList.toggle("active", link.dataset.nav === section);
     if (link.dataset.nav === section) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
@@ -82,7 +82,12 @@ async function route() {
   }
 
   const { section, subtab, query } = parseHash();
-  const normalized = section === "prompts" || section === "ops" ? section : "drafts";
+  const isSettings = section === "settings" || (section === "ops" && subtab === "settings");
+  const normalized = isSettings
+    ? "settings"
+    : section === "prompts" || section === "ops"
+      ? section
+      : "drafts";
   highlightNav(normalized);
 
   let cleanupFn = null;
@@ -90,6 +95,8 @@ async function route() {
     cleanupFn = await renderDrafts(viewRoot, { setTopbar, query });
   } else if (normalized === "prompts") {
     cleanupFn = await renderPrompts(viewRoot, { subtab: subtab || "main", query, setTopbar });
+  } else if (normalized === "settings") {
+    cleanupFn = await renderOps(viewRoot, { subtab: "settings", query, setTopbar });
   } else if (normalized === "ops") {
     cleanupFn = await renderOps(viewRoot, { subtab: subtab || "status", query, setTopbar });
   }

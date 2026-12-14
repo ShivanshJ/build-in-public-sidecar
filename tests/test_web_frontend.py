@@ -49,7 +49,7 @@ def test_static_assets_served(frontend_server):
     status, ctype, css = _get(frontend_server, "/static/styles.css")
     assert status == 200
     assert "text/css" in ctype
-    assert "#eef1f6" in css
+    assert "#ffffff" in css
 
     for name in JS_MODULES:
         status, ctype, body = _get(frontend_server, f"/static/{name}")
