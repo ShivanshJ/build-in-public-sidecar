@@ -42,9 +42,17 @@ export async function renderOps(root, { subtab = "status", setTopbar }) {
     actions: [
       el(
         "div",
-        { className: "pill-group" },
+        { className: "pill-group", role: "navigation", "aria-label": "Operations sections" },
         ...OPS_TABS.map((t) =>
-          el("a", { className: t.id === active ? "pill active" : "pill", href: t.href }, t.label)
+          el(
+            "a",
+            {
+              className: t.id === active ? "pill active" : "pill",
+              href: t.href,
+              "aria-current": t.id === active ? "page" : null,
+            },
+            t.label
+          )
         )
       ),
     ],
@@ -232,7 +240,7 @@ async function renderStatusView(root) {
       latestCard.appendChild(
         el(
           "div",
-          { className: "table-wrap" },
+          { className: "table-wrap", tabindex: "0", role: "region", "aria-label": "Latest pipeline step runs" },
           el(
             "table",
             { className: "table" },
@@ -268,7 +276,7 @@ async function renderLogsView(root) {
   let statusFilter = "";
   let stepFilter = "";
 
-  const statusPills = el("div", { className: "pill-group" });
+  const statusPills = el("div", { className: "pill-group", role: "group", "aria-label": "Filter logs by status" });
   const stepSelect = el(
     "select",
     {
@@ -309,6 +317,7 @@ async function renderLogsView(root) {
           {
             type: "button",
             className: statusFilter === o.value ? "pill active" : "pill",
+            "aria-pressed": statusFilter === o.value ? "true" : "false",
             onClick: () => {
               statusFilter = o.value;
               renderPills();
@@ -323,7 +332,7 @@ async function renderLogsView(root) {
 
   async function loadLogs() {
     clear(tableHost);
-    tableHost.appendChild(el("div", { className: "section-meta" }, "Loading logs…"));
+    tableHost.appendChild(el("div", { className: "loading-state" }, "Loading logs…"));
     try {
       const params = new URLSearchParams({ limit: "150" });
       if (statusFilter) params.set("status", statusFilter);
@@ -361,7 +370,7 @@ async function renderLogsView(root) {
       tableHost.appendChild(
         el(
           "div",
-          { className: "table-wrap" },
+          { className: "table-wrap", tabindex: "0", role: "region", "aria-label": "Pipeline run logs" },
           el(
             "table",
             { className: "table" },
@@ -386,7 +395,7 @@ async function renderLogsView(root) {
       );
     } catch (err) {
       clear(tableHost);
-      tableHost.appendChild(el("div", { className: "section-meta", style: { color: "var(--error)" } }, err.message));
+      tableHost.appendChild(el("div", { className: "loading-state" }, el("p", null, err.message), el("button", { type: "button", className: "btn btn-sm", onClick: loadLogs }, "Retry")));
     }
   }
 
@@ -397,7 +406,7 @@ async function renderLogsView(root) {
 /* ==================== 3. Model Calls ==================== */
 
 async function renderCallsView(root) {
-  root.appendChild(el("div", { className: "card empty-state" }, el("p", null, "Loading model calls…")));
+  root.appendChild(el("div", { className: "card empty-state loading-state" }, el("p", null, "Loading model calls…")));
   try {
     const res = await api("GET", "/api/calls?limit=50");
     const calls = res.calls || [];
@@ -467,8 +476,8 @@ async function renderCallsView(root) {
       });
 
       const head = el(
-        "div",
-        { className: "accordion-head", onClick: toggle },
+        "button",
+        { type: "button", className: "accordion-head", "aria-expanded": "false", onClick: () => { toggle(); head.setAttribute("aria-expanded", String(!expanded)); } },
         el(
           "div",
           { className: "draft-meta" },
@@ -503,7 +512,7 @@ async function renderCallsView(root) {
     root.appendChild(list);
   } catch (err) {
     clear(root);
-    root.appendChild(el("div", { className: "card empty-state" }, el("h3", null, "Failed to load calls"), el("p", null, err.message)));
+    root.appendChild(el("div", { className: "card empty-state loading-state" }, el("h3", null, "Failed to load calls"), el("p", null, err.message), el("button", { type: "button", className: "btn", onClick: () => renderCallsView(root) }, "Retry")));
   }
 }
 
@@ -624,7 +633,7 @@ async function renderSessionsView(root) {
   );
 
   const sessionsCard = el("section", { className: "card" });
-  sessionsCard.appendChild(el("div", { className: "section-meta" }, "Loading sessions…"));
+  sessionsCard.appendChild(el("div", { className: "loading-state" }, "Loading sessions…"));
   root.appendChild(sessionsCard);
 
   try {
@@ -650,8 +659,8 @@ async function renderSessionsView(root) {
       ...sessions.map((s) =>
         el(
           "tr",
-          { className: "clickable", onClick: () => openSessionModal(s.session_id) },
-          el("td", null, el("strong", null, s.project || "(unknown)")),
+          { className: "clickable" },
+          el("td", null, el("button", { type: "button", className: "btn btn-sm", onClick: () => openSessionModal(s.session_id) }, el("strong", null, s.project || "(unknown)"))),
           el("td", { className: "mono" }, `${s.prompts || 0} (${s.new || 0} new)`),
           el("td", { className: "section-meta" }, formatWhen(s.last_ts)),
           el("td", null, (s.latest || s.first || "").slice(0, 140))
@@ -662,7 +671,7 @@ async function renderSessionsView(root) {
     sessionsCard.appendChild(
       el(
         "div",
-        { className: "table-wrap" },
+        { className: "table-wrap", tabindex: "0", role: "region", "aria-label": "Captured coding sessions" },
         el(
           "table",
           { className: "table" },
@@ -684,7 +693,7 @@ async function renderSessionsView(root) {
     );
   } catch (err) {
     clear(sessionsCard);
-    sessionsCard.appendChild(el("div", { className: "section-meta", style: { color: "var(--error)" } }, err.message));
+    sessionsCard.appendChild(el("div", { className: "loading-state" }, el("p", null, err.message), el("button", { type: "button", className: "btn btn-sm", onClick: () => renderSessionsView(root) }, "Retry")));
   }
 }
 

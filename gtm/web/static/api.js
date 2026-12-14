@@ -67,19 +67,30 @@ export function el(tag, attrs = null, ...children) {
   return node;
 }
 
+const dirtyChecks = new Set();
+export function registerDirtyCheck(check) { dirtyChecks.add(check); return () => dirtyChecks.delete(check); }
+export function hasUnsavedChanges() { return [...dirtyChecks].some((check) => { try { return Boolean(check()); } catch { return false; } }); }
+export function confirmDiscardIfDirty() { return !hasUnsavedChanges() || window.confirm("You have unsaved changes. Discard them?"); }
+window.addEventListener("beforeunload", (event) => { if (hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ""; } });
+
 export function toast(message, kind = "info") {
   const root = document.getElementById("toast-root");
   if (!root) return;
-  const item = el("div", { className: `toast toast-${kind}` }, message);
+  const urgent = kind === "error" || kind === "warn";
+  const item = el("div", { className: `toast toast-${kind}`, role: urgent ? "alert" : "status", "aria-live": urgent ? "assertive" : "polite" }, message,
+    el("button", { type: "button", className: "toast-dismiss", "aria-label": "Dismiss notification", onClick: () => item.remove() }, "×"));
   root.appendChild(item);
   window.setTimeout(() => {
     item.remove();
-  }, 3400);
+  }, urgent ? 5500 : 3800);
 }
 
 let _modalKeyHandler = null;
+let modalTrigger = null;
+let modalCanClose = null;
 
 export function closeModal() {
+  if (modalCanClose && !modalCanClose()) return false;
   const root = document.getElementById("modal-root");
   if (!root) return;
   clear(root);
@@ -88,12 +99,18 @@ export function closeModal() {
     window.removeEventListener("keydown", _modalKeyHandler);
     _modalKeyHandler = null;
   }
+  modalCanClose = null;
+  const trigger = modalTrigger; modalTrigger = null;
+  if (trigger?.isConnected) trigger.focus();
+  return true;
 }
 
-export function openModal({ title, subtitle = "", body, footer = null, wide = false }) {
+export function openModal({ title, subtitle = "", body, footer = null, wide = false, canClose = null, isDirty = null }) {
   const root = document.getElementById("modal-root");
   if (!root) return;
   clear(root);
+  modalTrigger = document.activeElement;
+  modalCanClose = canClose || (isDirty ? () => !isDirty() || window.confirm("Discard unsaved changes?") : null);
 
   const closeBtn = el(
     "button",
@@ -115,7 +132,7 @@ export function openModal({ title, subtitle = "", body, footer = null, wide = fa
   const bodyWrap = el("div", { className: "modal-body" }, body);
   const card = el(
     "div",
-    { className: wide ? "modal-card modal-wide" : "modal-card", onClick: (e) => e.stopPropagation() },
+    { className: wide ? "modal-card modal-wide" : "modal-card", tabindex: "-1", onClick: (e) => e.stopPropagation() },
     head,
     bodyWrap,
     footer ? el("div", { className: "modal-foot" }, footer) : null
@@ -124,10 +141,13 @@ export function openModal({ title, subtitle = "", body, footer = null, wide = fa
   root.onclick = () => closeModal();
   root.appendChild(card);
   root.classList.remove("hidden");
+  const focusables = () => [...card.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])')];
+  (focusables()[0] || card).focus();
 
   if (_modalKeyHandler) window.removeEventListener("keydown", _modalKeyHandler);
   _modalKeyHandler = (e) => {
     if (e.key === "Escape") closeModal();
+    if (e.key === "Tab") { const nodes = focusables(); if (!nodes.length) { e.preventDefault(); card.focus(); return; } const first = nodes[0], last = nodes[nodes.length - 1]; if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } }
   };
   window.addEventListener("keydown", _modalKeyHandler);
 }

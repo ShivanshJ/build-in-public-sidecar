@@ -7,6 +7,7 @@ import {
   formatWhen,
   intentUrl,
   toast,
+  registerDirtyCheck,
 } from "./api.js";
 
 const STATUS_OPTIONS = ["new", "sent", "posted", "archived"];
@@ -91,6 +92,8 @@ export async function renderDrafts(root, { setTopbar }) {
   const pollTimers = new Set();
   const openDrawers = new Set();
   let openDropdownMenu = null;
+  const dirtyTextareas = new Set();
+  const unregisterDirty = registerDirtyCheck(() => [...dirtyTextareas].some((item) => item.textarea.isConnected && item.textarea.value !== item.saved()));
 
   const closeOpenDropdown = () => {
     if (openDropdownMenu) {
@@ -141,7 +144,7 @@ export async function renderDrafts(root, { setTopbar }) {
     },
   });
 
-  const platformPills = el("div", { className: "pill-group", role: "tablist" });
+  const platformPills = el("div", { className: "pill-group", role: "group", "aria-label": "Filter by platform" });
   const countBadge = el("span", { className: "badge" }, "0 drafts");
 
   const toolbar = el(
@@ -171,6 +174,7 @@ export async function renderDrafts(root, { setTopbar }) {
           {
             type: "button",
             className: activePlatform === opt.value ? "pill active" : "pill",
+            "aria-pressed": activePlatform === opt.value ? "true" : "false",
             onClick: () => {
               activePlatform = opt.value;
               renderPlatformPills();
@@ -190,12 +194,44 @@ export async function renderDrafts(root, { setTopbar }) {
     const charLabel = el("span", { className: "char-count" });
     const saveBtn = el("button", { type: "button", className: "btn btn-primary btn-sm", disabled: true }, "Save");
     const postLink = el(
-      "a",
+      "button",
       {
         className: "btn btn-sm",
-        href: intentUrl(draft.platform, savedText),
-        target: "_blank",
-        rel: "noopener noreferrer",
+        type: "button",
+        onClick: async () => {
+          if (
+            isX &&
+            textarea.value.length > 280 &&
+            !window.confirm(
+              `This post is ${textarea.value.length - 280} characters over X’s limit and may be truncated. Open composer anyway?`
+            )
+          ) {
+            return;
+          }
+          const needsSave = textarea.value !== savedText;
+          let popup = null;
+          if (needsSave) {
+            popup = window.open("about:blank", "_blank");
+            if (popup) popup.opener = null;
+          }
+          try {
+            if (needsSave) {
+              const res = await api("PATCH", `/api/drafts/${draft.id}`, { text: textarea.value });
+              savedText = res.draft.text;
+              draft.text = savedText;
+              syncCharAndDirty();
+            }
+            const url = intentUrl(draft.platform, savedText);
+            if (popup && !popup.closed) {
+              popup.location.href = url;
+            } else {
+              window.open(url, "_blank", "noopener,noreferrer");
+            }
+          } catch (err) {
+            if (popup && !popup.closed) popup.close();
+            toast(`Save before posting failed: ${err.message}`, "error");
+          }
+        },
       },
       isX ? "Post to X" : "Post to LinkedIn"
     );
@@ -222,6 +258,7 @@ export async function renderDrafts(root, { setTopbar }) {
     };
 
     textarea.addEventListener("input", syncCharAndDirty);
+    dirtyTextareas.add({ textarea, saved: () => savedText });
 
     saveBtn.addEventListener("click", async () => {
       saveBtn.disabled = true;
@@ -384,8 +421,10 @@ export async function renderDrafts(root, { setTopbar }) {
                             toast(`Chain "${ch.name}" finished with error`, "error");
                           }
                         }
-                      } catch {
+                      } catch (err) {
                         clearPoll(pollId);
+                        drawer.appendChild(el("div", { className: "section-meta", role: "status" }, `Run status: running · Last updated ${formatWhen(new Date().toISOString())} · ${err.message}`));
+                        drawer.appendChild(el("button", { type: "button", className: "btn btn-sm", onClick: async () => { await loadDrawerRuns(); } }, "Retry / Refresh"));
                       }
                     }, 1100);
                   }
@@ -552,24 +591,27 @@ export async function renderDrafts(root, { setTopbar }) {
       );
       listHost.appendChild(historyHeader);
 
-      for (const batch of older) {
+      const historyList = el("div", { className: "draft-history-list" });
+      const visibleOlder = older.slice(0, 5);
+      for (const batch of visibleOlder) {
+        const batchGrid = el("div", { className: "batch-grid" }, ...batch.items.map(buildDraftCard));
+        const toggle = el("button", { type: "button", className: "draft-history-toggle", "aria-expanded": "false", onClick: (event) => { const expanded = event.currentTarget.getAttribute("aria-expanded") !== "true"; event.currentTarget.setAttribute("aria-expanded", String(expanded)); batchGrid.hidden = !expanded; } }, formatWhen(batch.created_at), el("span", { className: "badge" }, `${batch.items.length} drafts`));
         listHost.appendChild(
           el(
             "section",
-            { className: "batch-group" },
-            el(
-              "div",
-              { className: "section-header", style: { marginBottom: "0" } },
-              el(
-                "h3",
-                { className: "section-title", style: { fontSize: "14px", color: "var(--text-secondary)" } },
-                formatWhen(batch.created_at),
-                el("span", { className: "badge" }, `${batch.items.length}`)
-              )
-            ),
-            el("div", { className: "batch-grid" }, ...batch.items.map(buildDraftCard))
+            { className: "batch-group draft-history-batch" }, toggle, batchGrid
           )
         );
+      }
+      if (older.length > 5) {
+        const extra = older.slice(5).map((batch) => {
+          const batchGrid = el("div", { className: "batch-grid", hidden: true }, ...batch.items.map(buildDraftCard));
+          const toggle = el("button", { type: "button", className: "draft-history-toggle", "aria-expanded": "false", onClick: (event) => { const expanded = event.currentTarget.getAttribute("aria-expanded") !== "true"; event.currentTarget.setAttribute("aria-expanded", String(expanded)); batchGrid.hidden = !expanded; } }, formatWhen(batch.created_at), el("span", { className: "badge" }, `${batch.items.length} drafts`));
+          return el("section", { className: "batch-group draft-history-batch" }, toggle, batchGrid);
+        });
+        const more = el("button", { type: "button", className: "btn btn-sm", onClick: (event) => { const showing = event.currentTarget.getAttribute("aria-expanded") === "true"; event.currentTarget.setAttribute("aria-expanded", String(!showing)); extra.forEach((section) => { section.hidden = showing; }); event.currentTarget.textContent = showing ? "Show more batches" : "Show fewer batches"; } }, "Show more batches");
+        extra.forEach((section) => { section.hidden = true; listHost.appendChild(section); });
+        listHost.appendChild(more);
       }
     }
   }
@@ -589,7 +631,7 @@ export async function renderDrafts(root, { setTopbar }) {
 
   async function loadData() {
     clear(listHost);
-    listHost.appendChild(el("div", { className: "card empty-state" }, el("p", null, "Loading drafts…")));
+    listHost.appendChild(el("div", { className: "card empty-state loading-state" }, el("p", null, "Loading drafts…")));
     try {
       const params = new URLSearchParams({ limit: "150" });
       if (activePlatform) params.set("platform", activePlatform);
@@ -604,7 +646,7 @@ export async function renderDrafts(root, { setTopbar }) {
     } catch (err) {
       clear(listHost);
       listHost.appendChild(
-        el("div", { className: "card empty-state" }, el("h3", null, "Error loading drafts"), el("p", null, err.message))
+        el("div", { className: "card empty-state" }, el("h3", null, "Error loading drafts"), el("p", null, err.message), el("button", { type: "button", className: "btn", onClick: loadData }, "Retry"))
       );
     }
   }
@@ -614,6 +656,7 @@ export async function renderDrafts(root, { setTopbar }) {
 
   return () => {
     disposed = true;
+    unregisterDirty(); dirtyTextareas.clear();
     window.clearTimeout(searchTimer);
     for (const id of pollTimers) window.clearInterval(id);
     pollTimers.clear();

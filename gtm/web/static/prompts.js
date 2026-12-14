@@ -9,6 +9,8 @@ import {
   openModal,
   toast,
   toggleSwitch,
+  registerDirtyCheck,
+  confirmDiscardIfDirty,
 } from "./api.js";
 
 const SLOTS = ["post_guide", "style", "rules"];
@@ -42,10 +44,12 @@ function sourceBadgeClass(source) {
 export async function renderPrompts(root, { subtab = "main", query = {}, setTopbar }) {
   const isChains = subtab === "chains";
   const pollTimers = new Set();
+  const unregisterChecks = [];
 
   const cleanup = () => {
     for (const id of pollTimers) window.clearInterval(id);
     pollTimers.clear();
+    unregisterChecks.forEach((unregister) => unregister());
   };
 
   setTopbar({
@@ -56,9 +60,25 @@ export async function renderPrompts(root, { subtab = "main", query = {}, setTopb
     actions: [
       el(
         "div",
-        { className: "pill-group" },
-        el("a", { className: !isChains ? "pill active" : "pill", href: "#prompts" }, "Main Prompt & .md Guides"),
-        el("a", { className: isChains ? "pill active" : "pill", href: "#prompts/chains" }, "Prompt Chains")
+        { className: "pill-group", role: "navigation", "aria-label": "Prompt Studio sections" },
+        el(
+          "a",
+          {
+            className: !isChains ? "pill active" : "pill",
+            href: "#prompts",
+            "aria-current": !isChains ? "page" : null,
+          },
+          "Main Prompt & .md Guides"
+        ),
+        el(
+          "a",
+          {
+            className: isChains ? "pill active" : "pill",
+            href: "#prompts/chains",
+            "aria-current": isChains ? "page" : null,
+          },
+          "Prompt Chains"
+        )
       ),
     ],
   });
@@ -66,9 +86,9 @@ export async function renderPrompts(root, { subtab = "main", query = {}, setTopb
   clear(root);
 
   if (isChains) {
-    await renderChainsSubtab(root, pollTimers);
+    await renderChainsSubtab(root, pollTimers, unregisterChecks);
   } else {
-    await renderMainGuidesSubtab(root, query);
+    await renderMainGuidesSubtab(root, query, unregisterChecks);
   }
 
   return cleanup;
@@ -76,7 +96,7 @@ export async function renderPrompts(root, { subtab = "main", query = {}, setTopb
 
 /* ==================== Sub-tab 1: Main Prompt & .md Guides ==================== */
 
-async function renderMainGuidesSubtab(root, query) {
+async function renderMainGuidesSubtab(root, query, unregisterChecks) {
   const grid = el("div", { className: "prompts-grid" });
   const leftCard = el("section", { className: "card" });
   const rightCard = el("section", { className: "card" });
@@ -86,6 +106,10 @@ async function renderMainGuidesSubtab(root, query) {
 
   let mainState = null;
   let guides = [];
+  let mainTextarea = null;
+  let savedMain = "";
+  const unregisterMainDirty = registerDirtyCheck(() => Boolean(mainTextarea?.isConnected && mainTextarea.value !== savedMain));
+  unregisterChecks.push(unregisterMainDirty);
 
   async function loadMain() {
     mainState = await api("GET", "/api/prompts/main");
@@ -103,6 +127,7 @@ async function renderMainGuidesSubtab(root, query) {
     if (!mainState) return;
 
     let savedTemplate = mainState.template || "";
+    savedMain = savedTemplate;
     const charsBadge = el("span", { className: "badge" }, `${savedTemplate.length} chars`);
     const statusBadge = el(
       "span",
@@ -117,6 +142,7 @@ async function renderMainGuidesSubtab(root, query) {
       "aria-label": "Main prompt template",
     });
 
+    mainTextarea = textarea;
     const saveBtn = el("button", { type: "button", className: "btn btn-primary", disabled: true }, "Save Prompt");
     const resetBtn = el(
       "button",
@@ -135,7 +161,7 @@ async function renderMainGuidesSubtab(root, query) {
       saveBtn.disabled = true;
       try {
         mainState = await api("PUT", "/api/prompts/main", { template: textarea.value });
-        savedTemplate = mainState.template;
+        savedTemplate = mainState.template; savedMain = savedTemplate;
         toast("Main prompt saved", "ok");
         renderLeft();
       } catch (err) {
@@ -300,6 +326,7 @@ async function renderMainGuidesSubtab(root, query) {
         subtitle: `Source: ${g.source} · Slot: ${g.slot}${g.overridden ? " · Overridden" : ""}`,
         wide: true,
         body: editor,
+        isDirty: () => editor.value !== (g.content || ""),
         footer: footerBtns,
       });
     } catch (err) {
@@ -475,17 +502,21 @@ async function renderMainGuidesSubtab(root, query) {
       await openEditGuideModal(query.edit);
     }
   } catch (err) {
-    toast(`Failed to load Prompt Studio: ${err.message}`, "error");
+    clear(root);
+    root.appendChild(el("div", { className: "card empty-state" }, el("h3", null, "Could not load Prompt Studio"), el("p", null, err.message), el("button", { type: "button", className: "btn", onClick: () => renderMainGuidesSubtab(root, query, unregisterChecks) }, "Retry")));
   }
 }
 
 /* ==================== Sub-tab 2: Prompt Chains ==================== */
 
-async function renderChainsSubtab(root, pollTimers) {
+async function renderChainsSubtab(root, pollTimers, unregisterChecks) {
   let chains = [];
   let selectedId = null;
   let draftChain = null; // working copy of selected or new chain
   let isNew = false;
+  let savedChain = "";
+  const unregisterChainDirty = registerDirtyCheck(() => Boolean(draftChain && JSON.stringify(draftChain) !== savedChain));
+  unregisterChecks.push(unregisterChainDirty);
 
   const layout = el("div", { className: "chains-layout" });
   const sidebarCard = el("aside", { className: "card" });
@@ -532,9 +563,11 @@ async function renderChainsSubtab(root, pollTimers) {
   }
 
   function selectChain(chain) {
+    if (draftChain && JSON.stringify(draftChain) !== savedChain && !confirmDiscardIfDirty()) return;
     isNew = false;
     selectedId = chain.id;
     draftChain = cloneChain(chain);
+    savedChain = JSON.stringify(draftChain);
     renderChainSidebar();
     renderChainEditor();
   }
@@ -704,12 +737,13 @@ async function renderChainsSubtab(root, pollTimers) {
 
     const scopePills = el(
       "div",
-      { className: "pill-group" },
+      { className: "pill-group", role: "group", "aria-label": "Chain execution scope" },
       el(
         "button",
         {
           type: "button",
           className: draftChain.scope === "per_draft" ? "pill active" : "pill",
+          "aria-pressed": draftChain.scope === "per_draft" ? "true" : "false",
           onClick: () => {
             draftChain.scope = "per_draft";
             renderChainEditor();
@@ -722,6 +756,7 @@ async function renderChainsSubtab(root, pollTimers) {
         {
           type: "button",
           className: draftChain.scope === "batch" ? "pill active" : "pill",
+          "aria-pressed": draftChain.scope === "batch" ? "true" : "false",
           onClick: () => {
             draftChain.scope = "batch";
             renderChainEditor();
@@ -772,6 +807,7 @@ async function renderChainsSubtab(root, pollTimers) {
               res = await api("PUT", `/api/chains/${encodeURIComponent(draftChain.id)}`, payload);
               toast(`Saved chain "${res.chain.name}"`, "ok");
             }
+            savedChain = JSON.stringify(res.chain);
             const listRes = await api("GET", "/api/chains");
             chains = listRes.chains || [];
             selectChain(res.chain);
@@ -1098,8 +1134,7 @@ async function renderChainsSubtab(root, pollTimers) {
               )
             )
           ),
-          el("div", { className: "step-grid" }, ...providerFields),
-          systemArea,
+          el("details", { className: "step-advanced" }, el("summary", null, "Advanced options"), el("div", { className: "step-grid" }, ...providerFields), systemArea),
           el(
             "div",
             { className: "field" },
@@ -1234,8 +1269,9 @@ async function renderChainsSubtab(root, pollTimers) {
           return runs.some((r) => r.status === "running");
         } catch (err) {
           clear(runsCard);
-          runsCard.appendChild(el("div", { className: "section-meta", style: { color: "var(--error)" } }, err.message));
-          return false;
+          runsCard.appendChild(el("div", { className: "section-meta", role: "status" }, `Run status unavailable · Last updated ${formatWhen(new Date().toISOString())} · ${err.message}`));
+          runsCard.appendChild(el("button", { type: "button", className: "btn btn-sm", onClick: loadRecentRuns }, "Retry / Refresh"));
+          return true;
         }
       }
 
@@ -1274,7 +1310,8 @@ async function renderChainsSubtab(root, pollTimers) {
         renderChainEditor();
       }
     } catch (err) {
-      toast(`Failed to load chains: ${err.message}`, "error");
+      clear(sidebarCard);
+      sidebarCard.appendChild(el("div", { className: "empty-state" }, el("p", null, `Failed to load chains: ${err.message}`), el("button", { type: "button", className: "btn", onClick: loadChains }, "Retry")));
     }
   }
 

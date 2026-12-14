@@ -1,4 +1,4 @@
-import { api, clear, closeModal } from "./api.js";
+import { api, clear, closeModal, hasUnsavedChanges } from "./api.js";
 import { renderDrafts } from "./drafts.js";
 import { renderOps } from "./ops.js";
 import { renderPrompts } from "./prompts.js";
@@ -28,12 +28,15 @@ function setTopbar({ title, subtitle = "", actions = [] }) {
 function closeMobileSidebar() {
   if (sidebar) sidebar.classList.remove("open");
   if (sidebarBackdrop) sidebarBackdrop.classList.add("hidden");
+  if (mobileMenuBtn) { mobileMenuBtn.setAttribute("aria-expanded", "false"); if (document.activeElement !== mobileMenuBtn) mobileMenuBtn.focus(); }
 }
 
 if (mobileMenuBtn) {
   mobileMenuBtn.addEventListener("click", () => {
     const isOpen = sidebar.classList.toggle("open");
     sidebarBackdrop.classList.toggle("hidden", !isOpen);
+    mobileMenuBtn.setAttribute("aria-expanded", String(isOpen));
+    if (isOpen) sidebar.querySelector("a")?.focus();
   });
 }
 if (sidebarBackdrop) {
@@ -60,6 +63,7 @@ function highlightNav(section) {
   const links = document.querySelectorAll(".sidebar-nav .nav-item");
   for (const link of links) {
     link.classList.toggle("active", link.dataset.nav === section);
+    if (link.dataset.nav === section) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
 }
 
@@ -134,7 +138,23 @@ async function pollHealth() {
   }
 }
 
-window.addEventListener("hashchange", route);
+let lastAcceptedHash = window.location.hash || "#drafts";
+let suppressNextHashChange = false;
+window.addEventListener("hashchange", () => {
+  if (suppressNextHashChange) {
+    suppressNextHashChange = false;
+    return;
+  }
+  const nextHash = window.location.hash || "#drafts";
+  if (nextHash === lastAcceptedHash) return;
+  if (hasUnsavedChanges() && !window.confirm("You have unsaved changes. Discard them and navigate?")) {
+    suppressNextHashChange = true;
+    window.location.hash = lastAcceptedHash;
+    return;
+  }
+  lastAcceptedHash = nextHash;
+  route();
+});
 
 if (!window.location.hash) {
   window.location.hash = "#drafts";

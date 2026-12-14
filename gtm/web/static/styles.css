@@ -24,7 +24,7 @@
   /* High-legibility charcoal ink hierarchy (WCAG AA on #e6e9ef) */
   --text-primary: #262e3d;
   --text-secondary: #586375;
-  --text-muted: #808b9e;
+  --text-muted: #5f6b7d;
 
   /* Restrained Nordic slate-blue accent & muted semantic palette */
   --accent: #3d5a80;
@@ -1092,6 +1092,17 @@ textarea {
   overflow-x: auto;
   border-radius: var(--radius-md);
 }
+.table-wrap[tabindex="0"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(.btn,.icon-btn,.nav-item,.pill,.chip,.chain-list-item,a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.loading-state { color: var(--text-muted); padding: 12px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.draft-history-toggle { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface); color: var(--text-secondary); text-align: left; cursor: pointer; }
+.draft-history-toggle:hover, .draft-history-toggle:focus-visible { color: var(--text-primary); border-color: var(--accent); }
+.draft-history-batch { margin: 8px 0; }
+.step-advanced { border-top: 1px solid var(--border-subtle); padding-top: 10px; }
+.step-advanced summary { color: var(--text-muted); cursor: pointer; font-size: 13px; }
+.step-advanced[open] summary { margin-bottom: 12px; }
+.toast-dismiss { margin-left: auto; border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 18px; line-height: 1; }
+.btn-sm,.chip { box-shadow: none; border: 1px solid var(--border-subtle); }
 
 .table {
   width: 100%;
