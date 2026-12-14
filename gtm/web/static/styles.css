@@ -83,7 +83,8 @@ textarea {
   color: inherit;
 }
 
-.hidden {
+.hidden,
+[hidden] {
   display: none !important;
 }
 
@@ -1095,8 +1096,44 @@ textarea {
 .table-wrap[tabindex="0"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :where(.btn,.icon-btn,.nav-item,.pill,.chip,.chain-list-item,a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .loading-state { color: var(--text-muted); padding: 12px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.draft-history-toggle { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface); color: var(--text-secondary); text-align: left; cursor: pointer; }
-.draft-history-toggle:hover, .draft-history-toggle:focus-visible { color: var(--text-primary); border-color: var(--accent); }
+.draft-history-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+.draft-history-toggle:hover,
+.draft-history-toggle:focus-visible {
+  background: var(--surface-hover);
+  border-color: rgba(61, 90, 128, 0.35);
+}
+.draft-history-toggle-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.draft-history-chevron {
+  display: inline-block;
+  color: var(--text-muted);
+  font-size: 13px;
+  transition: transform 0.16s ease;
+}
+.draft-history-toggle[aria-expanded="true"] .draft-history-chevron {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
 .draft-history-batch { margin: 8px 0; }
 .step-advanced { border-top: 1px solid var(--border-subtle); padding-top: 10px; }
 .step-advanced summary { color: var(--text-muted); cursor: pointer; font-size: 13px; }

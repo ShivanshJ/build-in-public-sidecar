@@ -557,32 +557,46 @@ export async function renderDrafts(root, { setTopbar }) {
     const batches = groupByBatch(drafts);
     const [latest, ...older] = batches;
 
-    // Highlighted Latest Batch
-    listHost.appendChild(
-      el(
-        "section",
-        { className: "batch-group" },
+    function buildCollapsibleBatch(batch, { title, isLatest = false, startExpanded = false } = {}) {
+      const batchGrid = el(
+        "div",
+        { className: "batch-grid", hidden: !startExpanded },
+        ...batch.items.map(buildDraftCard)
+      );
+      const chevron = el("span", { className: "draft-history-chevron", "aria-hidden": "true" }, "▸");
+      const label = title || formatWhen(batch.created_at);
+      const toggle = el(
+        "button",
+        {
+          type: "button",
+          className: isLatest ? "draft-history-toggle card-highlight" : "draft-history-toggle",
+          "aria-expanded": startExpanded ? "true" : "false",
+          onClick: (event) => {
+            const expanded = event.currentTarget.getAttribute("aria-expanded") !== "true";
+            event.currentTarget.setAttribute("aria-expanded", String(expanded));
+            batchGrid.hidden = !expanded;
+            if (expanded) {
+              batchGrid.querySelectorAll("textarea").forEach((ta) => autoSizeTextarea(ta));
+            }
+          },
+        },
         el(
-          "div",
-          { className: "card card-highlight", style: { padding: "14px 18px" } },
-          el(
-            "div",
-            { className: "section-header", style: { marginBottom: "0" } },
-            el(
-              "h2",
-              { className: "section-title" },
-              "Latest Batch",
-              el("span", { className: "badge badge-accent" }, formatWhen(latest.created_at)),
-              el("span", { className: "badge" }, `${latest.items.length} posts`)
-            ),
-            el("span", { className: "section-meta" }, "Most recently generated drafts")
-          )
+          "span",
+          { className: "draft-history-toggle-left" },
+          chevron,
+          el("span", null, label),
+          isLatest ? el("span", { className: "badge badge-accent" }, formatWhen(batch.created_at)) : null,
+          el("span", { className: "badge" }, `${batch.items.length} ${batch.items.length === 1 ? "draft" : "drafts"}`)
         ),
-        el("div", { className: "batch-grid" }, ...latest.items.map(buildDraftCard))
-      )
-    );
+        el("span", { className: "section-meta" }, isLatest ? "Most recently generated" : "Click to toggle")
+      );
+      return el("section", { className: "batch-group draft-history-batch" }, toggle, batchGrid);
+    }
 
-    // Historical batches
+    // Highlighted Latest Batch (expanded by default, collapsible)
+    listHost.appendChild(buildCollapsibleBatch(latest, { title: "Latest Batch", isLatest: true, startExpanded: true }));
+
+    // Historical batches (collapsed by default, click to open/close)
     if (older.length) {
       const historyHeader = el(
         "div",
@@ -591,26 +605,36 @@ export async function renderDrafts(root, { setTopbar }) {
       );
       listHost.appendChild(historyHeader);
 
-      const historyList = el("div", { className: "draft-history-list" });
       const visibleOlder = older.slice(0, 5);
       for (const batch of visibleOlder) {
-        const batchGrid = el("div", { className: "batch-grid" }, ...batch.items.map(buildDraftCard));
-        const toggle = el("button", { type: "button", className: "draft-history-toggle", "aria-expanded": "false", onClick: (event) => { const expanded = event.currentTarget.getAttribute("aria-expanded") !== "true"; event.currentTarget.setAttribute("aria-expanded", String(expanded)); batchGrid.hidden = !expanded; } }, formatWhen(batch.created_at), el("span", { className: "badge" }, `${batch.items.length} drafts`));
-        listHost.appendChild(
-          el(
-            "section",
-            { className: "batch-group draft-history-batch" }, toggle, batchGrid
-          )
-        );
+        listHost.appendChild(buildCollapsibleBatch(batch, { startExpanded: false }));
       }
       if (older.length > 5) {
         const extra = older.slice(5).map((batch) => {
-          const batchGrid = el("div", { className: "batch-grid", hidden: true }, ...batch.items.map(buildDraftCard));
-          const toggle = el("button", { type: "button", className: "draft-history-toggle", "aria-expanded": "false", onClick: (event) => { const expanded = event.currentTarget.getAttribute("aria-expanded") !== "true"; event.currentTarget.setAttribute("aria-expanded", String(expanded)); batchGrid.hidden = !expanded; } }, formatWhen(batch.created_at), el("span", { className: "badge" }, `${batch.items.length} drafts`));
-          return el("section", { className: "batch-group draft-history-batch" }, toggle, batchGrid);
+          const section = buildCollapsibleBatch(batch, { startExpanded: false });
+          section.hidden = true;
+          return section;
         });
-        const more = el("button", { type: "button", className: "btn btn-sm", onClick: (event) => { const showing = event.currentTarget.getAttribute("aria-expanded") === "true"; event.currentTarget.setAttribute("aria-expanded", String(!showing)); extra.forEach((section) => { section.hidden = showing; }); event.currentTarget.textContent = showing ? "Show more batches" : "Show fewer batches"; } }, "Show more batches");
-        extra.forEach((section) => { section.hidden = true; listHost.appendChild(section); });
+        const more = el(
+          "button",
+          {
+            type: "button",
+            className: "btn btn-sm",
+            "aria-expanded": "false",
+            onClick: (event) => {
+              const showing = event.currentTarget.getAttribute("aria-expanded") === "true";
+              event.currentTarget.setAttribute("aria-expanded", String(!showing));
+              extra.forEach((section) => {
+                section.hidden = showing;
+              });
+              event.currentTarget.textContent = showing
+                ? `Show ${extra.length} more batches`
+                : "Show fewer batches";
+            },
+          },
+          `Show ${extra.length} more batches`
+        );
+        extra.forEach((section) => listHost.appendChild(section));
         listHost.appendChild(more);
       }
     }
