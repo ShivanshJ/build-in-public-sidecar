@@ -111,9 +111,21 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
   const unregisterMainDirty = registerDirtyCheck(() => Boolean(mainTextarea?.isConnected && mainTextarea.value !== savedMain));
   unregisterChecks.push(unregisterMainDirty);
 
+  function guidePlaceholder(g) {
+    if (g.placeholder) return g.placeholder;
+    return String(g.name || "").replace(/\.md$/i, "");
+  }
+
+  function isGuideReferencedInPrompt(g) {
+    const text = mainTextarea ? mainTextarea.value : mainState?.template || "";
+    const ph = guidePlaceholder(g);
+    return text.includes(`{{${ph}}}`) || text.includes(`{{${g.name}}}`);
+  }
+
   async function loadMain() {
     mainState = await api("GET", "/api/prompts/main");
     renderLeft();
+    if (guides.length) renderRight();
   }
 
   async function loadGuides() {
@@ -154,6 +166,7 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
     const syncDirty = () => {
       charsBadge.textContent = `${textarea.value.length} chars`;
       saveBtn.disabled = textarea.value === savedTemplate;
+      if (guides.length) renderRight();
     };
     textarea.addEventListener("input", syncDirty);
 
@@ -209,10 +222,12 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
     });
 
     const placeholders = mainState.placeholders || [];
+    const guidePlaceholders = mainState.guide_placeholders || [];
+    const allChips = [...placeholders, ...guidePlaceholders.filter((p) => !placeholders.includes(p))];
     const chipRow = el(
       "div",
       { className: "chip-row" },
-      ...placeholders.map((ph) =>
+      ...allChips.map((ph) =>
         el(
           "button",
           {
@@ -289,7 +304,7 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
                   await api("DELETE", `/api/guides/${encodeURIComponent(g.id)}`);
                   closeModal();
                   toast(`Deleted ${g.name}`, "ok");
-                  await loadGuides();
+                  await Promise.all([loadMain(), loadGuides()]);
                 } catch (err) {
                   toast(`Delete failed: ${err.message}`, "error");
                 }
@@ -335,10 +350,19 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
   }
 
   function openAddGuideModal() {
+    const tokenHint = el(
+      "div",
+      { className: "field-hint" },
+      "Reference this file directly in the Main Prompt as {{launch_angles}}."
+    );
     const nameInput = el("input", {
       type: "text",
       className: "input mono",
       placeholder: "e.g. launch_angles.md",
+      onInput: (e) => {
+        const stem = e.target.value.trim().replace(/\.md$/i, "") || "file_name";
+        tokenHint.textContent = `Reference this file directly in the Main Prompt as {{${stem}}}.`;
+      },
     });
     const slotSelect = el(
       "select",
@@ -361,7 +385,7 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
         el(
           "div",
           { className: "form-grid" },
-          el("div", { className: "field" }, el("label", { className: "field-label" }, "Filename (.md)"), nameInput),
+          el("div", { className: "field" }, el("label", { className: "field-label" }, "Filename (.md)"), nameInput, tokenHint),
           el("div", { className: "field" }, el("label", { className: "field-label" }, "Prompt Slot"), slotSelect)
         ),
         toggleSwitch({
@@ -396,7 +420,7 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
                 });
                 closeModal();
                 toast(`Created ${filename}`, "ok");
-                await loadGuides();
+                await Promise.all([loadMain(), loadGuides()]);
               } catch (err) {
                 toast(`Create failed: ${err.message}`, "error");
               }
@@ -464,6 +488,24 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
         },
       });
 
+      const ph = guidePlaceholder(g);
+      const inPrompt = isGuideReferencedInPrompt(g);
+      const insertBtn = el(
+        "button",
+        {
+          type: "button",
+          className: "btn btn-sm mono",
+          title: `Insert {{${ph}}} into the Main Prompt`,
+          onClick: () => {
+            if (mainTextarea) {
+              insertAtCursor(mainTextarea, `{{${ph}}}`);
+              toast(`Inserted {{${ph}}} into Main Prompt`, "info");
+            }
+          },
+        },
+        `+ {{${ph}}}`
+      );
+
       list.appendChild(
         el(
           "div",
@@ -479,14 +521,22 @@ async function renderMainGuidesSubtab(root, query, unregisterChecks) {
                 "div",
                 { className: "draft-meta" },
                 el("span", { className: sourceBadgeClass(g.source) }, g.source),
+                inPrompt
+                  ? el("span", { className: "badge badge-accent mono" }, `{{${ph}}} in prompt`)
+                  : el("span", { className: "badge" }, `via {{${g.slot}}}`),
                 g.overridden ? el("span", { className: "badge badge-warn" }, "overridden") : null,
                 el("span", { className: "section-meta mono" }, `${(g.chars || 0).toLocaleString()} chars`)
               )
             ),
             el(
-              "button",
-              { type: "button", className: "btn btn-sm", onClick: () => openEditGuideModal(g.id) },
-              "Edit"
+              "div",
+              { className: "toolbar-group" },
+              !inPrompt ? insertBtn : null,
+              el(
+                "button",
+                { type: "button", className: "btn btn-sm", onClick: () => openEditGuideModal(g.id) },
+                "Edit"
+              )
             )
           ),
           el("div", { className: "guide-controls" }, slotSelect, sw)

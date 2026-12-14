@@ -211,3 +211,35 @@ def test_error_handling_and_safe_placeholder_rendering(conn):
     material_section = out.split("=== MATERIAL (recent work) ===")[1].split("=== TASK ===")[0]
     assert "literal {{rules}} in material" in material_section
     assert "SECRET_RULE_MARKER" not in material_section
+
+
+def test_direct_file_placeholders_in_main_prompt(conn):
+    # Default template explicitly shows {{x_viral_idea_posts}}
+    assert "{{x_viral_idea_posts}}" in prompts.DEFAULT_PROMPT_TEMPLATE
+    tpl = prompts.get_main_template()
+    assert "x_viral_idea_posts" in tpl["guide_placeholders"]
+    assert "twitter_philosophy" in tpl["guide_placeholders"]
+
+    # Create a custom .md file and reference it directly by {{stem}}
+    prompts.create_guide("launch_hooks.md", "HOOK_BODY_UNIQUE", slot="post_guide", enabled=True)
+    assert "launch_hooks" in prompts.get_main_template()["guide_placeholders"]
+
+    prompts.save_main_template(
+        "GUIDE:\n{{post_guide}}\n\nCUSTOM_SECTION:\n{{launch_hooks}}\n\nMAT:\n{{material}}"
+    )
+    out = prompts.assemble_prompt("shipped today", conn)
+    # Injected directly at {{launch_hooks}}, and NOT duplicated inside {{post_guide}}
+    assert out.count("HOOK_BODY_UNIQUE") == 1
+    assert "CUSTOM_SECTION:\nHOOK_BODY_UNIQUE\n" in out
+
+    # Disabling the file removes it cleanly without leaving a blank placeholder line
+    prompts.update_guide("custom:launch_hooks.md", enabled=False)
+    out_disabled = prompts.assemble_prompt("shipped today", conn)
+    assert "HOOK_BODY_UNIQUE" not in out_disabled
+    assert "{{launch_hooks}}" not in out_disabled
+    assert "CUSTOM_SECTION:\n\nMAT:" in out_disabled
+
+    # Also works with explicit .md extension {{launch_hooks.md}}
+    prompts.update_guide("custom:launch_hooks.md", enabled=True)
+    prompts.save_main_template("EXT:\n{{launch_hooks.md}}\nMAT={{material}}")
+    assert "EXT:\nHOOK_BODY_UNIQUE\nMAT=shipped today" == prompts.assemble_prompt("shipped today", conn)
