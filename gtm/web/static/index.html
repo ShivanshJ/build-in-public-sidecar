@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>code_gtm — Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">G</div>
+        <div class="brand-copy">
+          <div class="brand-name">code_gtm</div>
+          <div class="brand-sub">Content Studio</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a class="nav-item" href="#drafts" data-nav="drafts">
+          <span class="nav-icon" aria-hidden="true">&#9998;</span>
+          <span class="nav-label">Drafts</span>
+        </a>
+        <a class="nav-item" href="#prompts" data-nav="prompts">
+          <span class="nav-icon" aria-hidden="true">&#9881;</span>
+          <span class="nav-label">Prompt Studio</span>
+        </a>
+        <a class="nav-item" href="#ops/status" data-nav="ops">
+          <span class="nav-icon" aria-hidden="true">&#9776;</span>
+          <span class="nav-label">Operations</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a class="health-pill" href="#ops/status" id="sidebar-health" title="System health">
+          <span class="status-dot dot-muted" id="health-dot"></span>
+          <span class="health-copy">
+            <span class="health-title" id="health-title">Checking…</span>
+            <span class="health-meta" id="health-meta">Local studio</span>
+          </span>
+        </a>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle navigation">&#9776;</button>
+          <div>
+            <h1 class="page-title" id="page-title">Drafts</h1>
+            <p class="page-subtitle" id="page-subtitle">Review, polish, and run downstream chains on generated posts</p>
+          </div>
+        </div>
+        <div class="topbar-actions" id="topbar-actions"></div>
+      </header>
+
+      <div id="view" class="view-root" role="main"></div>
+    </main>
+  </div>
+
+  <div id="modal-root" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title"></div>
+  <div id="toast-root" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
