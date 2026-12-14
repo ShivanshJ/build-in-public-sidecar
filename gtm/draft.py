@@ -1,6 +1,5 @@
 import json
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from . import llm, notify, search, ui
 from .db import MSG_ID, SUMMARY_START, cfg, home, iso_now, kv_get, kv_set, record
@@ -8,27 +7,6 @@ from .ingest import MAX_CHUNK, redact
 
 DEFAULT_STYLE = "No style guide yet. Write plainly in first person, be concrete, avoid hype."
 MIN_NEW_USER_MSGS = 3
-
-
-def style_text() -> str:
-    """Your voice, learned from your best posts and rewritten daily (~/.agent_sessions_gtm/style.md)."""
-    p = home() / "style.md"
-    return p.read_text() if p.exists() else DEFAULT_STYLE
-
-
-def post_guide_text() -> str:
-    """The posting guide that ships with the package (gtm/guides/post_guide.md). Edit it in the repo; never rewritten."""
-    f1 = Path(__file__).parent / "guides" / "post_guide.md"
-    f2 = Path(__file__).parent / "guides" / "x_viral_idea_posts.md"
-    final1 = f1.read_text().strip() if f1.exists() else "(none)"
-    final2 = f2.read_text().strip() if f2.exists() else "(none)"
-    return final1 + '\n' + final2
-
-
-def rules_text() -> str:
-    """Your own extra rules (~/.agent_sessions_gtm/rules.md). Optional, never overwritten."""
-    f = home() / "rules.md"
-    return f.read_text().strip() if f.exists() and f.read_text().strip() else "(none)"
 
 
 def examples(conn, n_top: int = 8, n_recent: int = 4) -> str:
