@@ -178,6 +178,11 @@ def cmd_drafts(a, conn):
     from . import notify
     from .status import when
 
+    if a.web and not os.environ.get("GTM_NO_OPEN"):
+        from .web import server
+
+        print(f"opened {server.open_app('drafts')}")
+        return
     rows = conn.execute("SELECT * FROM drafts ORDER BY id DESC LIMIT ?", (a.limit,)).fetchall()
     if not rows:
         print("No drafts yet. Run `code_gtm draft`, or wait for the next scheduled run.")
@@ -214,7 +219,12 @@ def cmd_status(a, conn):
 
     print(status.render_text(status.collect(conn)))
     if a.web:
-        print(f"opened {status.open_dashboard(conn)}")
+        if not os.environ.get("GTM_NO_OPEN"):
+            from .web import server
+
+            print(f"opened {server.open_app('ops/status')}")
+        else:
+            print(f"opened {status.open_dashboard(conn)}")
 
 
 def cmd_log(a, conn):
@@ -222,7 +232,12 @@ def cmd_log(a, conn):
     from .status import _tokens, local
 
     if a.web:
-        print(f"opened {status.open_dashboard(conn)}")
+        if not os.environ.get("GTM_NO_OPEN"):
+            from .web import server
+
+            print(f"opened {server.open_app('ops/logs')}")
+        else:
+            print(f"opened {status.open_dashboard(conn)}")
         return
 
     where = "WHERE status='error'" if a.errors else ""
@@ -235,11 +250,22 @@ def cmd_calls(a, conn):
     from . import calls
 
     if a.web:
-        print(f"opened {calls.open_page(conn, a.limit)}")
+        if not os.environ.get("GTM_NO_OPEN"):
+            from .web import server
+
+            print(f"opened {server.open_app('ops/calls')}")
+        else:
+            print(f"opened {calls.open_page(conn, a.limit)}")
     elif a.id:
         calls.print_one(conn, a.id)
     else:
         calls.print_list(conn, a.limit)
+
+
+def cmd_web(a, conn):
+    from .web import server
+
+    server.serve(port=a.port, open_browser=not a.no_open, tab=a.tab)
 
 
 def cmd_demo(a, conn):
@@ -414,6 +440,10 @@ def main(argv=None):
     sp = add("drafts", cmd_drafts, "list recent drafts saved in the database")
     sp.add_argument("-n", "--limit", type=int, default=10)
     sp.add_argument("--web", action="store_true", help="open them as an editable page instead of printing")
+    sp = add("web", cmd_web, "launch the unified local web platform")
+    sp.add_argument("--port", type=int, default=8765, help="port to bind on 127.0.0.1 (default: 8765)")
+    sp.add_argument("--no-open", action="store_true", help="start the server without opening a browser tab")
+    sp.add_argument("--tab", choices=["drafts", "prompts", "ops"], default="drafts", help="initial tab to open")
     sp = add("demo", cmd_demo, "try it on your real Claude Code sessions in a throwaway folder (installs nothing)")
     sp.add_argument("-y", "--yes", action="store_true", help="skip the prompts and use all projects")
 

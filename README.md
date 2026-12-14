@@ -62,10 +62,14 @@ Each draft run makes 2 model calls, so it uses real tokens. `code_gtm draft --sh
 **6. See what it wrote, and check it's working**
 
 ```sh
-code_gtm drafts             # everything it has drafted, newest first (--web reopens the popup)
-code_gtm status             # hook, scheduler, accounts, last result of every step (--web for a dashboard)
-code_gtm calls              # every model call: the exact prompt sent and the answer (calls <id> for one, --web for a page)
+code_gtm web                # launch the unified local web platform (--port 8765, --no-open, --tab drafts|prompts|ops)
+code_gtm drafts             # everything it has drafted, newest first (--web opens the Drafts tab)
+code_gtm status             # hook, scheduler, accounts, last result of every step (--web opens Operations -> Status)
+code_gtm log                # history of every pipeline step (--web opens Operations -> Logs)
+code_gtm calls              # every model call: the exact prompt sent and the answer (calls <id> for one, --web opens Operations -> Calls)
 ```
+
+`code_gtm web` starts a local-only (`127.0.0.1`) Neumorphism web studio with three workspaces: **Drafts** (edit, filter, post, and run prompt chains), **Prompts & Chains** (edit the main draft prompt, manage guides, and build multi-step prompt chains), and **Operations** (status, run logs, model calls, sessions, search, and settings). Passing `--web` to `drafts`, `status`, `log`, or `calls` reuses or starts this server and opens the matching tab.
 
 ## How it runs (for coding agents and the curious)
 
