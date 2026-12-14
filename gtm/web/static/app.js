@@ -1,4 +1,4 @@
-import { api, clear } from "./api.js";
+import { api, clear, closeModal } from "./api.js";
 import { renderDrafts } from "./drafts.js";
 import { renderOps } from "./ops.js";
 import { renderPrompts } from "./prompts.js";
@@ -67,6 +67,7 @@ async function route() {
   closeMobileSidebar();
   const seq = ++routeSeq;
 
+  closeModal();
   if (typeof currentCleanup === "function") {
     try {
       currentCleanup();

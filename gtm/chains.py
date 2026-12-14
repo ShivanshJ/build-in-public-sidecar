@@ -207,7 +207,7 @@ def _run_openai_compat(step: dict, prompt: str, purpose: str) -> tuple[str, int,
             snippet = " ".join(str(getattr(resp, "text", "") or "").split())[:300]
             raise RuntimeError(f"HTTP {resp.status_code}: {snippet}" if snippet else f"HTTP {resp.status_code}")
         body = resp.json()
-        content = str(body["choices"][0]["message"]["content"]).strip()
+        content = str(body["choices"][0]["message"].get("content") or "").strip()
     except Exception as exc:
         err = f"openai_compat request failed: {exc}"
         log_call(purpose, prompt, err, False, time.monotonic() - t0)
@@ -348,6 +348,8 @@ def _run_steps_for_row(conn, run_id: int, chain: dict, group_drafts: list[dict])
     step_results: list[dict] = []
 
     for idx, step in enumerate(chain["steps"]):
+        if step.get("enabled") is False:
+            continue
         rendered = render_step_prompt(step["prompt_template"], ctx)
         purpose = f"chain:{chain['name']}:{step['name']}"
         t0 = time.monotonic()

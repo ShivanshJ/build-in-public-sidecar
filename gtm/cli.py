@@ -265,6 +265,7 @@ def cmd_calls(a, conn):
 def cmd_web(a, conn):
     from .web import server
 
+    conn.close()
     server.serve(port=a.port, open_browser=not a.no_open, tab=a.tab)
 
 

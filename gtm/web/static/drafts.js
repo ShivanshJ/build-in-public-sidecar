@@ -87,6 +87,7 @@ export async function renderDrafts(root, { setTopbar }) {
   let drafts = [];
   let chains = [];
   let searchTimer = null;
+  let disposed = false;
   const pollTimers = new Set();
   const openDrawers = new Set();
   let openDropdownMenu = null;
@@ -101,6 +102,7 @@ export async function renderDrafts(root, { setTopbar }) {
   document.addEventListener("click", onDocClick);
 
   const registerPoll = (fn, ms = 1200) => {
+    if (disposed) return null;
     const id = window.setInterval(fn, ms);
     pollTimers.add(id);
     return id;
@@ -611,6 +613,7 @@ export async function renderDrafts(root, { setTopbar }) {
   await loadData();
 
   return () => {
+    disposed = true;
     window.clearTimeout(searchTimer);
     for (const id of pollTimers) window.clearInterval(id);
     pollTimers.clear();

@@ -397,3 +397,35 @@ def test_claude_cli_provider_default_and_model_override(conn, monkeypatch):
     assert "claude-haiku-4-5" in captured_cmd[0]
     assert chains.cfg("model") is None
 
+
+
+def test_disabled_chain_steps_are_skipped(conn):
+    d1 = _insert_draft(conn, platform="x", text="hello")
+    py = sys.executable
+    c = chains.create_chain({
+        "name": "Skip Test",
+        "scope": "per_draft",
+        "steps": [
+            {
+                "name": "Enabled Step",
+                "enabled": True,
+                "provider": "custom_cmd",
+                "command": f'{py} -c "import sys; print(sys.stdin.read().strip().upper())"',
+                "prompt_template": "{{draft_text}}",
+            },
+            {
+                "name": "Disabled Step",
+                "enabled": False,
+                "provider": "custom_cmd",
+                "command": f'{py} -c "import sys; sys.exit(1)"',
+                "prompt_template": "{{previous_output}}",
+            },
+        ],
+    })
+    run_ids = chains.execute_chain(conn, c["id"], [d1])
+    run = chains.get_chain_run(conn, run_ids[0])
+    assert run["status"] == "ok"
+    steps = json.loads(run["steps_json"])
+    assert len(steps) == 1
+    assert steps[0]["name"] == "Enabled Step"
+    assert steps[0]["output"] == "HELLO"

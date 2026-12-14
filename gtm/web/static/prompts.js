@@ -1240,8 +1240,13 @@ async function renderChainsSubtab(root, pollTimers) {
       }
 
       loadRecentRuns().then((stillRunning) => {
-        if (stillRunning) {
+        if (stillRunning && runsCard.isConnected) {
           const pollId = window.setInterval(async () => {
+            if (!runsCard.isConnected) {
+              window.clearInterval(pollId);
+              pollTimers.delete(pollId);
+              return;
+            }
             const running = await loadRecentRuns();
             if (!running) {
               window.clearInterval(pollId);
